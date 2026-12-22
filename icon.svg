@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#09090a"/>
+  <circle cx="256" cy="270" r="190" fill="#16181b" stroke="#5f646b" stroke-width="14"/>
+  <path d="M121.6 404.4 A190 190 0 1 1 390.4 404.4" fill="none" stroke="#2b2d30" stroke-width="22"/>
+  <path d="M362 135 A190 190 0 0 1 418 236" fill="none" stroke="#ffb000" stroke-width="22"/>
+  <path d="M418 236 A190 190 0 0 1 390.4 404.4" fill="none" stroke="#e8352a" stroke-width="22"/>
+  <g stroke="#ece8df" stroke-width="12" stroke-linecap="round">
+    <line x1="146" y1="380" x2="168" y2="358"/><line x1="96" y1="270" x2="127" y2="270"/><line x1="146" y1="160" x2="168" y2="182"/>
+    <line x1="256" y1="110" x2="256" y2="141"/><line x1="366" y1="160" x2="344" y2="182"/>
+  </g>
+  <polygon points="256,282 383,170 268,296" fill="#ff4a1c"/>
+  <circle cx="256" cy="282" r="26" fill="#2a2d31" stroke="#000" stroke-width="4"/>
+  <text x="256" y="430" text-anchor="middle" font-family="Bahnschrift, Arial Narrow, sans-serif" font-weight="700" font-size="64" fill="#ffb000">TS</text>
+</svg>
