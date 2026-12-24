@@ -4006,9 +4006,11 @@ function buildWork(){
   document.documentElement.style.setProperty('--cols', App.cur.cols);
   if (!App.store){
     const e = el('div', 'empty-work'), c = el('div', 'card');
-    c.innerHTML = '<h3>Not streaming yet</h3><div>Plug in the ECU\'s USB and it connects by itself (the very first time, click Connect ECU once and pick the port so the browser allows it). Close MEITE first — only one program can use COM4. The link also reconnects by itself if it drops. Move the mouse to the top edge for the toolbar; ✎ Edit layout opens the channel list and panel controls. Scroll = zoom time · arrow keys = scroll the page.</div>';
-    const row = el('div', 'row'), b1 = el('button', 'primary', 'Connect ECU'), b3 = el('button', null, 'Open a log');
-    b1.onclick = () => userConnect(false); b3.onclick = openLogBrowser; row.append(b1, b3); c.appendChild(row); e.appendChild(c); w.appendChild(e);
+    c.innerHTML = useUsb()
+      ? '<h3>Not streaming yet</h3><div>Plug the ECU into this phone with a USB-C OTG cable or adapter and tap Connect ECU (the first time, Chrome asks you to allow the ECU). After that it connects by itself when plugged in, and reconnects if the link drops. Tap the top edge for the toolbar. Settings › Vehicle sets up your car.</div>'
+      : '<h3>Not streaming yet</h3><div>Plug in the ECU\'s USB and it connects by itself (the very first time, click Connect ECU once and pick the port so the browser allows it). Close MEITE first — only one program can use the ECU\'s COM port. The link also reconnects by itself if it drops. Move the mouse to the top edge for the toolbar; ✎ Edit layout opens the channel list and panel controls. Scroll = zoom time · arrow keys = scroll the page. Settings › Vehicle sets up your car.</div>';
+    const row = el('div', 'row'), b1 = el('button', 'primary', 'Connect ECU'), b3 = el('button', null, 'Open a log'), b4 = el('button', null, 'Try the demo');
+    b1.onclick = () => userConnect(false); b3.onclick = openLogBrowser; b4.onclick = () => startDemo(); b4.title = 'A simulated ECU, to look around without a car'; row.append(b1, b3, b4); c.appendChild(row); e.appendChild(c); w.appendChild(e);
   }
   for (const spec of App.cur.panels){
     const T = panelTypes[spec.type]; if (!T) continue;
@@ -4265,6 +4267,14 @@ function settingsGeneral(){
   const rr = el('input'); rr.type = 'number'; rr.value = Settings.runRpm; rr.onchange = () => { Settings.runRpm = Math.max(50, +rr.value || 400); saveSettings(); };
   row('"Engine running" above (rpm)', rr, 'Used by auto-record and alarms (alarms are off below this).');
   row('Alarm sound', chk('beep'));
+  { // sharing: every browser runs its own copy; nothing leaves the device
+    const URL_APP = 'https://cknight10010.github.io/tooner-stoodio/', box = el('div');
+    const link = el('a', null, URL_APP); link.href = URL_APP; link.target = '_blank'; link.style.color = 'var(--accent, #7cc4ff)';
+    const btn = el('button', null, navigator.share ? 'Share link' : 'Copy link'); btn.style.marginLeft = '8px';
+    btn.onclick = async () => { try { if (navigator.share) await navigator.share({ title: 'Tooner Stoodio', url: URL_APP }); else { await navigator.clipboard.writeText(URL_APP); toast('Link copied'); } } catch(e){} };
+    box.append(link, btn);
+    row('Use it on another phone or computer', box, 'Anyone can open this link in Chrome (desktop or Android) or Edge and install it. Each copy is separate: settings, views, vehicle setup and logs stay on that device and are never uploaded. Set your car in Settings › Vehicle.');
+  }
   const lf = el('div'); lf.style.cssText = 'display:flex;gap:8px;align-items:center';
   lf.append(el('span', null, FS.opfs ? 'Phone storage (in this app — Logs › Share / ⤓ to get them out)' : FS.dir ? FS.dir.name + (FS.perm === 'granted' ? '' : ' (needs permission)') : 'not set — logs download instead'));
   const ch = el('button', null, FS.dir ? 'Change…' : 'Choose…'); ch.onclick = async () => { await pickLogsDir(); openSettings('general'); }; lf.appendChild(ch);
