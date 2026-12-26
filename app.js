@@ -3985,6 +3985,7 @@ function settingsGeneral(){
     box.append(link, btn);
     const qr = el('div'); qr.innerHTML = APP_QR; qr.style.cssText = 'width:150px;height:150px;margin-top:8px;border-radius:6px;overflow:hidden;background:#fff';
     qr.title = 'Scan with the phone camera to open the app'; box.appendChild(qr);
+    if (IS_ANDROID){ const ap = el('a', null, '⤓ Android helper: open Tooner Stoodio automatically when the ECU is plugged in'); ap.href = URL_APP + 'Tooner-Stoodio.apk'; ap.style.cssText = 'display:block;margin-top:8px;color:var(--accent, #7cc4ff)'; box.appendChild(ap); }
     if (canInstall()){ const ib = el('button', 'primary', 'Install on this device'); ib.style.cssText = 'display:block;margin-top:8px'; ib.onclick = installApp; box.appendChild(ib); }
     row('Use it on another phone or computer', box, 'Scan the code with your phone\'s camera, or open the link in Chrome, then ⋮ › Install app. Anyone can open this link in Chrome (desktop or Android) or Edge and install it. Each copy is separate: settings, views, vehicle setup and logs stay on that device and are never uploaded. Set your car in Settings › Vehicle.');
   }

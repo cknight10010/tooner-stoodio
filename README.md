@@ -20,3 +20,11 @@ Open **Settings › Vehicle** and set your gearbox, tyre size, weight and redlin
 - Phone: logs are kept inside the app; use **Share** or **⤓** in the Logs list to send them to Drive, email, etc.
 
 Writing tune changes to an ECU is at your own risk: keep a backup of your tune.
+
+## Open automatically when the ECU is plugged in (Android)
+Android can't start a web app by itself when a USB device is connected, so there is a tiny helper app:
+1. Install Tooner Stoodio from Chrome first (⋮ › Install app).
+2. On the phone, download **[Tooner-Stoodio.apk](Tooner-Stoodio.apk)** and open it. Android asks to allow installing from Chrome the first time (Settings › Apps › Special app access › Install unknown apps › Chrome).
+3. Plug in the ECU. Android asks "Open Tooner Stoodio to handle ME ECU?" — tick **Always open** and tap OK.
+
+From then on, plugging in the ECU opens the app (or brings it to the front if it's already open), and it connects by itself. The helper only opens the web app; it has no internet access and no permissions. Android may still ask once per plug-in to let Chrome use the USB device.
