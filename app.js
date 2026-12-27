@@ -276,9 +276,11 @@ function traceSmooth(tr){ const v = App.cur && App.cur.smooth; return tr.smooth 
 const storeCapacity = n =>Math.max(20000, Math.min(200000, Math.floor(12e6 / Math.max(1, n))));
 
 // ── Settings (persisted) ────────────────────────────────────────────────────
-const PALETTE = ['#4da3ff','#ff8c1a','#2ee6b6','#ffd60a','#ff5ca8','#7ddc1f','#b18cff','#ff5252'];   // brighter, higher contrast on the dark background
-const OLD_PALETTE_MAP = { '#338ced':'#4da3ff', '#e76624':'#ff8c1a', '#00a888':'#2ee6b6', '#d28e05':'#ffd60a', '#e24d8b':'#ff5ca8', '#0aac23':'#7ddc1f', '#9887ef':'#b18cff', '#eb6263':'#ff5252' };
-const SWATCHES = [...PALETTE, '#ffffff','#b8b8b8','#00e5ff','#c6ff00','#ff3df2','#ffab91','#8c9eff','#69f0ae'];
+const PALETTE = ['#4a9fe0','#e8613c','#35cfc4','#d9b23c','#ff8fb8','#8fd14f','#b99cff','#e6e6e6'];   // starts with crossknight.ai's two chart colors; no pure red, that is the limit color
+const OLD_PALETTE_MAP = {};   // colors of the two earlier palettes -> the same slot in PALETTE
+for (const old of [['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'], ['#4da3ff','#ff8c1a','#2ee6b6','#ffd60a','#ff5ca8','#7ddc1f','#b18cff','#ff5252']])
+  old.forEach((c, i) => { OLD_PALETTE_MAP[c] = PALETTE[i]; });
+const SWATCHES = [...PALETTE, '#ffffff','#9a9a9a','#00e5ff','#c6ff00','#ff3df2','#ffab91','#8c9eff','#69f0ae'];
 const STATUS_COLORS = { good: '#3fcf55', warning: '#fbb315', critical: '#ff4d4f', cold: '#5aa9ff', none: null };
 // Color scales: per channel, ordered segments; each covers values up to `max` (SI units).
 const DEFAULT_SCALES = {
@@ -291,9 +293,9 @@ const DEFAULT_SCALES = {
   'Boost (gauge)':    [{max:0,c:'none',l:'Vacuum'},{max:90,c:'good',l:'Boost'},{max:110,c:'warning',l:'High boost'},{max:Infinity,c:'critical',l:'Over-boost'}],
 };
 const DEFAULT_ALARMS = [
-  { name:'COOLANT OVERHEAT', ch:'Coolant Temp.', op:'>', v:104.4444, run:true, and:null, delay:1.0, level:'critical', on:true },
-  { name:'LEAN UNDER BOOST', ch:'Int. WB AFR', op:'>', v:12.8, run:true, and:{ ch:'MAP', op:'>', v:140 }, delay:0.4, level:'critical', on:true },
-  { name:'OVER-BOOST', ch:'MAP', op:'>', v:215, run:true, and:null, delay:0.3, level:'critical', on:true },
+  { name:'Coolant too hot', ch:'Coolant Temp.', op:'>', v:104.4444, run:true, and:null, delay:1.0, level:'critical', on:true },
+  { name:'Lean under boost', ch:'Int. WB AFR', op:'>', v:12.8, run:true, and:{ ch:'MAP', op:'>', v:140 }, delay:0.4, level:'critical', on:true },
+  { name:'Boost too high', ch:'MAP', op:'>', v:215, run:true, and:null, delay:0.3, level:'critical', on:true },
   { name:'Intake air hot', ch:'Intake Air Temp.', op:'>', v:65.5556, run:true, and:null, delay:3, level:'warning', on:true },
   { name:'Battery low', ch:'Battery Voltage', op:'<', v:12.0, run:true, and:null, delay:5, level:'warning', on:true },
   // op 'rises': latches when the value climbs more than v above its level `delay` s after startup (engine running, or connection when run is off)
@@ -301,11 +303,11 @@ const DEFAULT_ALARMS = [
 ];
 const Settings = {
   units: 'imperial', scales: JSON.parse(JSON.stringify(DEFAULT_SCALES, (k, v) => v === Infinity ? 1e99 : v)),
-  alarms: JSON.parse(JSON.stringify(DEFAULT_ALARMS)), stateLabels: {}, autoRecord: true, logSplitMin: 10, beep: true, v: 6,
+  alarms: JSON.parse(JSON.stringify(DEFAULT_ALARMS)), stateLabels: {}, autoRecord: true, logSplitMin: 10, beep: true, v: 7,
   topPinned: false, sidePinned: false, editMode: false, viewId: 'overview', span: 30, runRpm: 400,
   // car model for gear / acceleration / torque / power (Settings › Vehicle)
   vehicle: { massLb: 2550, cda: 0.62, crr: 0.015, gearbox: 'auto', ratios: '', final: 0, tyre: '205/45R16', redline: 7000, speedMax: 160 },
-  math: [],   // user maths channels: { name, expr, unit }
+  math: [],   // user math channels: { name, expr, unit }
 };
 function loadSettings(){
   const vDef = Object.assign({}, Settings.vehicle);
@@ -326,6 +328,11 @@ function loadSettings(){
     const s = Settings.scales['Coolant Temp.'];
     if (s && s.length === 4 && Math.abs(s[0].max - 60) < 0.01 && Math.abs(s[1].max - 100) < 0.01){ s[0].max = 82.2222; s[1].max = 98.8889; }
     Settings.v = 6; saveSettings();
+  }
+  if (saved && !(saved.v >= 7)){  // plain names for the stock alarms; renamed ones are left alone
+    const N = { 'COOLANT OVERHEAT': 'Coolant too hot', 'LEAN UNDER BOOST': 'Lean under boost', 'OVER-BOOST': 'Boost too high' };
+    for (const a of Settings.alarms) if (N[a.name]) a.name = N[a.name];
+    Settings.v = 7; saveSettings();
   }
   UNITS = Settings.units;
 }
@@ -473,7 +480,7 @@ class EcuSession {
     pushSample(t, this.vals);
   }
   async start(){
-    setStatus('connecting', 'Handshaking…');
+    setStatus('connecting', 'Connecting…');
     let ok = false;
     for (let a = 0; a < 3 && !ok && !this.closed; a++){ try { const p = this.waitFor(4, 0, 1500); await this.send(T_REQ, 4, 0); await p; ok = true; } catch(e){} }
     if (this.closed) return;
@@ -488,7 +495,7 @@ class EcuSession {
       const idle = performance.now() - this.lastReportT;
       if (this.schema && idle < 2500){ setStatus(this.kind === 'demo' ? 'demo' : 'streaming', this.kind === 'demo' ? 'Demo ECU' : 'Streaming'); return; }
       if (idle > 12000){ if (this.onStall) this.onStall(); return; }
-      if (idle > 3500 && performance.now() - lastKick > 3000){ lastKick = performance.now(); setStatus('stalled', 'No data — re-requesting'); this.send(T_REQ, 0, 2, Uint8Array.of(1)).catch(() => {}); }
+      if (idle > 3500 && performance.now() - lastKick > 3000){ lastKick = performance.now(); setStatus('stalled', 'No data, requesting again'); this.send(T_REQ, 0, 2, Uint8Array.of(1)).catch(() => {}); }
     }, 1000));
   }
   async stop(){
@@ -716,7 +723,7 @@ function setAuto(on){ try { localStorage.setItem('me442dash.autoconnect', on ? '
 function updateConnectButton(){
   const live = !!(App.session && App.session.kind === 'ecu');
   $('btnConnect').textContent = live ? 'Disconnect' : App.source === 'log' ? 'Back to live' : Conn.want ? 'Connect now' : 'Connect';
-  $('btnConnect').title = live ? 'Disconnect (auto-connect resumes when the USB is plugged in again)' : 'Connect to the ECU over USB (it also connects by itself when plugged in)';
+  $('btnConnect').title = live ? 'Disconnect (auto-connect resumes when the USB is plugged in again)' : 'Connect to the ECU over USB (connects automatically when plugged in)';
   $('btnConnect').classList.toggle('primary', !live); $('btnConnOpts').classList.toggle('primary', !live);
 }
 async function closeSession(){ const s = App.session; App.session = null; tuneOnLost(); if (s){ try { await s.stop(); } catch(e){} } updateConnectButton(); }
@@ -744,7 +751,7 @@ async function userConnect(forcePicker){
   if (!port){
     try { port = useUsb() ? await navigator.usb.requestDevice({ filters: ConnOpts.allPorts ? [] : [{ vendorId: 0x1FC9 }] })
                           : await navigator.serial.requestPort(ConnOpts.allPorts ? {} : { filters: [{ usbVendorId: 0x1FC9 }] }); }
-    catch(e){ if (e.name !== 'NotFoundError') toast('Could not pick a port: ' + e.message, true); else if (!ConnOpts.allPorts) toast('No port picked. If the ECU is not listed, check the USB cable or use ▾ → "Show all serial ports".'); return; }
+    catch(e){ if (e.name !== 'NotFoundError') toast('Could not pick a port: ' + e.message, true); else if (!ConnOpts.allPorts) toast('No port picked. If the ECU is not listed, check the USB cable, or open the ▾ menu and turn on "Show all serial ports".'); return; }
   }
   try { localStorage.setItem('me442dash.portinfo', JSON.stringify(port.getInfo ? port.getInfo() : { usbVendorId: port.vendorId, usbProductId: port.productId })); } catch(e){}
   Conn.want = true; Conn.attempt = 0; clearTimeout(Conn.timer); setAuto(true); unlockAudio(); updateConnectButton();
@@ -752,7 +759,7 @@ async function userConnect(forcePicker){
 }
 async function userDisconnect(){
   Conn.want = false; setAuto(false); clearTimeout(Conn.timer);
-  await closeSession(); setStatus('idle', 'Disconnected — plug in again or click Connect'); updateConnectButton();
+  await closeSession(); setStatus('idle', 'Disconnected. Plug in again or click Connect.'); updateConnectButton();
 }
 async function openPort(port, interactive){
   if (Conn.busy || App.session) return; Conn.busy = true;
@@ -764,8 +771,8 @@ async function openPort(port, interactive){
     const busy = /open|busy|access|Network|InvalidState/i.test(e.name + e.message);
     console.warn('[ME442] open', e);
     try { await tr.close(); } catch(x){}
-    if (interactive && busy) toast(tr instanceof UsbTransport ? 'USB device is busy — ' + e.message : 'COM port is busy — MEITE is probably connected. Disconnect MEITE; I will keep retrying.', true, 8000);
-    setStatus('reconnecting', busy ? 'Port busy (MEITE?) — retrying' : 'Cannot open port — retrying');
+    if (interactive && busy) toast(tr instanceof UsbTransport ? 'USB device is in use. ' + e.message : 'COM port is in use, probably by MEITE. Disconnect MEITE. Retrying.', true, 8000);
+    setStatus('reconnecting', busy ? 'Port in use (MEITE?), retrying' : 'Cannot open port, retrying');
     scheduleRetry(); return;
   }
   Conn.busy = false; Conn.attempt = 0;
@@ -776,7 +783,7 @@ function onSessionLost(s, why){
   if (App.session !== s) return;
   App.session = null; s.closed = true; s.timers.forEach(clearInterval); s.tr.close().catch(() => {});
   tuneOnLost(); updateConnectButton(); stopMainLog();
-  setStatus('reconnecting', why === 'stall' ? 'No data — reconnecting' : why === 'unplugged' ? 'ECU unplugged — waiting for USB' : 'Connection lost — reconnecting');
+  setStatus('reconnecting', why === 'stall' ? 'No data, reconnecting' : why === 'unplugged' ? 'ECU unplugged, waiting for USB' : 'Connection lost, reconnecting');
   scheduleRetry();
 }
 function scheduleRetry(){
@@ -790,7 +797,7 @@ async function tryReconnect(){
   if (!p){
     const any = useUsb() ? (await navigator.usb.getDevices()).length : 'serial' in navigator ? (await navigator.serial.getPorts()).length : 0;
     let ever = false; try { ever = !!localStorage.getItem('me442dash.portinfo'); } catch(e){}
-    setStatus('reconnecting', any || ever ? 'Waiting for ECU — plug in USB' : useUsb() ? 'Plug in the ECU and tap Connect once to allow it' : 'Click Connect once to allow the ECU port');
+    setStatus('reconnecting', any || ever ? 'Waiting for ECU, plug in USB' : useUsb() ? 'Plug in the ECU and tap Connect once to allow it' : 'Click Connect once to allow the ECU port');
     scheduleRetry(); return;
   }
   openPort(p, false);
@@ -803,9 +810,9 @@ function autoConnectOnLoad(){
 // plug-in / unplug events from whichever API is in use
 function onEcuPlugged(){
   if (App.session && App.session.kind === 'ecu') return;
-  if (App.source === 'log'){ toast('ECU plugged in — tap "Back to live" to connect.', false, 6000); return; }
+  if (App.source === 'log'){ toast('ECU plugged in. Tap "Back to live" to connect.', false, 6000); return; }
   Conn.want = true; Conn.attempt = 0; clearTimeout(Conn.timer); updateConnectButton();
-  setStatus('connecting', 'ECU plugged in — connecting…');
+  setStatus('connecting', 'ECU plugged in, connecting…');
   setTimeout(async () => { if (App.session && App.session.kind === 'demo') await closeSession(); tryReconnect(); }, 250);
 }
 if (HAS_USB){
@@ -816,9 +823,9 @@ if ('serial' in navigator){
   navigator.serial.addEventListener('connect', () => {
     if (useUsb()) return;
     if (App.session && App.session.kind === 'ecu') return;
-    if (App.source === 'log'){ toast('ECU plugged in — click "Back to live" to connect.', false, 6000); return; }
+    if (App.source === 'log'){ toast('ECU plugged in. Click "Back to live" to connect.', false, 6000); return; }
     Conn.want = true; Conn.attempt = 0; clearTimeout(Conn.timer); updateConnectButton();
-    setStatus('connecting', 'ECU plugged in — connecting…');
+    setStatus('connecting', 'ECU plugged in, connecting…');
     const go = async () => { if (App.session && App.session.kind === 'demo') await closeSession(); tryReconnect(); };
     setTimeout(go, 250);   // give the USB CDC driver a moment to settle
   });
@@ -845,8 +852,8 @@ function adoptSchema(defs0, source){
   App.source = source; App.view.live = true; syncLiveButton();
   onStoreChanged();
 }
-/* Recompute every derived channel over the data already held (after Vehicle or Maths settings change).
-   The ECU / log columns are copied as they are; derived ones (and maths channels) are rebuilt in a new store. */
+/* Recompute every derived channel over the data already held (after Vehicle or Math settings change).
+   The ECU / log columns are copied as they are; derived ones (and math channels) are rebuilt in a new store. */
 function rebuildDerived(){
   const old = App.store; if (!old) return;
   const mathNames = new Set((Settings.math || []).map(m => m.name));
@@ -895,8 +902,8 @@ async function ensureLogsDir(interactive){
   return pickLogsDir();
 }
 async function pickLogsDir(){
-  if (FS.opfs){ toast('On the phone, logs are kept in the app — open Logs to download or share them.'); return FS.dir; }
-  if (!window.showDirectoryPicker){ toast('This browser cannot save into a folder — logs will be downloaded instead.', true); return null; }
+  if (FS.opfs){ toast('On a phone, logs are stored in the app. Open Logs to download or share them.'); return FS.dir; }
+  if (!window.showDirectoryPicker){ toast('This browser cannot save to a folder. Logs will be downloaded instead.', true); return null; }
   try {
     const h = await showDirectoryPicker({ id: 'me442logs', mode: 'readwrite', startIn: 'documents' });
     FS.dir = h; FS.perm = 'granted'; await idbSet('logsDir', h); toast('Logs folder: ' + h.name); return h;
@@ -953,7 +960,7 @@ async function finishRec(r, reason){
   while (r.flushing) await new Promise(res => setTimeout(res, 20));
   await flushRec(r, true);
   if (r.writable){ try { await r.writable.close(); } catch(e){} r.writable = null; r.done = true;
-    if (r.kind === 'user') toast(`Saved USER LOG (${r.n.toLocaleString()} samples) → ${r.path}${reason ? ' — ' + reason : ''}`); }
+    if (r.kind === 'user') toast(`Saved user log (${r.n.toLocaleString()} samples) to ${r.path}${reason ? '. Reason: ' + reason : ''}`); }
   else if (r.kind === 'user'){ download(new Blob(r.pending, { type: 'text/csv' }), r.name); r.done = true; }
   else if (r.n > 0 && !App.recBacklog.includes(r)) App.recBacklog.push(r);   // main log, folder not writable yet: keep it until it is
   let mem = App.recBacklog.reduce((n, x) => n + x.pendingBytes, 0);
@@ -971,7 +978,7 @@ async function startUserLog(){
   if (!App.store || App.source === 'log'){ toast('Connect to the ECU to record.'); return; }
   const dir = await ensureLogsDir(true);
   App.recs.user = newRec('user'); updateRecUi();
-  toast(dir ? `USER LOG recording → ${dir.name}/User/${App.recs.user.name}` : 'USER LOG recording (no logs folder — it will download when you stop)');
+  toast(dir ? `Recording user log to ${dir.name}/User/${App.recs.user.name}` : 'Recording user log. No logs folder is set, so it downloads when you stop.');
 }
 async function stopUserLog(reason){ const r = App.recs.user; if (!r) return; App.recs.user = null; updateRecUi(); await finishRec(r, reason); }
 function toggleUserLog(){ return App.recs.user ? stopUserLog() : startUserLog(); }
@@ -991,16 +998,16 @@ function autoRecordTick(){
 }
 function updateRecUi(){
   const m = App.recs.main, u = App.recs.user, b = $('btnRecord'), h = $('hudRec');
-  b.classList.toggle('on', !!u); b.textContent = u ? '■ Stop user log' : '● User log';
+  b.classList.toggle('on', !!u); b.textContent = u ? 'Stop user log' : 'Start user log';
   const mm = r => { const s = Math.floor((Date.now() - r.started) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const waiting = (m && !m.writable && !logsDirReady()) || App.recBacklog.length;
   h.classList.toggle('rec', !!u); h.classList.toggle('logwarn', !!waiting); h.textContent = '';
-  if (u){ h.appendChild(el('i')); h.appendChild(document.createTextNode(`USER LOG ${mm(u)}`)); }
-  const main = m ? `LOG ${m.part > 1 ? '#' + m.part + ' ' : ''}${mm(m)}` : Settings.autoRecord ? 'LOG ready' : 'LOG off';
-  if (!u || m) h.appendChild(el('span', 'mlog', (u ? ' · ' : '') + main + (waiting ? ' ⚠' : '')));
+  if (u){ h.appendChild(el('i')); h.appendChild(document.createTextNode(`User log ${mm(u)}`)); }
+  const main = m ? `Log ${m.part > 1 ? '#' + m.part + ' ' : ''}${mm(m)}` : Settings.autoRecord ? 'Log ready' : 'Log off';
+  if (!u || m) h.appendChild(el('span', 'mlog', (u ? ' · ' : '') + main + (waiting ? ' (no folder access)' : '')));
   h.title = [u ? `User log: ${u.path || '(not saved yet) ' + u.name} · ${u.n.toLocaleString()} samples` : '',
-    m ? `Main log: ${m.path || '(waiting for folder access) ' + m.name} · ${m.n.toLocaleString()} samples` : Settings.autoRecord ? 'Main log starts by itself when the engine runs' : 'Main logging is off (Settings)',
-    waiting ? 'Logs folder needs permission — click here to allow' : ''].filter(Boolean).join('\n');
+    m ? `Main log: ${m.path || '(waiting for folder access) ' + m.name} · ${m.n.toLocaleString()} samples` : Settings.autoRecord ? 'The main log starts when the engine runs' : 'Main logging is off (Settings)',
+    waiting ? 'The logs folder needs permission. Click here to allow it.' : ''].filter(Boolean).join('\n');
 }
 /* ── Keep the screen on while the ECU is connected (Screen Wake Lock) ─── */
 const Wake = { lock: null, busy: false };
@@ -1021,7 +1028,7 @@ function recordRaw(dir, t, bytes){
   while (App.rawBytes > 48e6 && App.raw.length > 1){ const x = App.raw.shift(); App.rawBytes -= x.b.length + 13; }
 }
 async function saveRaw(){
-  if (!App.raw.length){ toast('Nothing captured yet — connect first.'); return; }
+  if (!App.raw.length){ toast('No data captured. Connect first.'); return; }
   const parts = [new TextEncoder().encode('MEDASHRAW1\n')];
   for (const r of App.raw){ const h = new DataView(new ArrayBuffer(13)); h.setUint8(0, r.dir); h.setFloat64(1, r.t, true); h.setUint32(9, r.b.length, true); parts.push(h.buffer, r.b); }
   const blob = new Blob(parts, { type: 'application/octet-stream' }), name = `ME442 raw ${stamp()}.medraw`;
@@ -1105,7 +1112,7 @@ async function leaveLiveForLog(){
 async function openLogFile(file){
   await leaveLiveForLog();
   const ok = /\.(medraw|bin)$/i.test(file.name) ? loadRaw(await file.arrayBuffer(), file.name) : loadCsv(await file.text(), file.name);
-  if (ok) toast(`Opened ${file.name}${App.markers.length ? ' · ' + App.markers.length + ' markers ( [ ] to step )' : ''} — click "Back to live" to reconnect.`);
+  if (ok) toast(`Opened ${file.name}${App.markers.length ? ' · ' + App.markers.length + ' markers ( [ ] to step )' : ''}. Click "Back to live" to reconnect.`);
   updateConnectButton(); closeModal();
 }
 /* A drive that ran longer than the split time is saved as consecutive main-log parts (same channels, no gap).
@@ -1117,7 +1124,7 @@ async function openDrive(files){
   for (const txt of texts){
     const lines = txt.split(/\r?\n/); if (!lines.length) continue;
     if (head === null){ head = lines[0]; out.push(head); }
-    else if (lines[0] !== head){ toast('The parts have different channels — opened up to the change.', true); break; }
+    else if (lines[0] !== head){ toast('The parts have different channels. Opened up to the first change.', true); break; }
     let last = NaN, prev = NaN;
     for (let i = 1; i < lines.length; i++){ const L = lines[i]; if (!L || L[0] === '#') continue;
       const c = L.indexOf(','), t = parseFloat(c < 0 ? L : L.slice(0, c)); if (!isFinite(t)) continue;
@@ -1125,7 +1132,7 @@ async function openDrive(files){
     if (isFinite(last)) off += last + (isFinite(prev) && last > prev ? last - prev : 0.1);
   }
   const name = files[0].name.replace(/\.csv$/i, '') + ` (whole drive, ${files.length} parts)`;
-  if (loadCsv(out.join('\n'), name)) toast(`Opened ${files.length} parts as one drive (${fmtTime(off, 1)})${App.markers.length ? ' · ' + App.markers.length + ' markers' : ''} — click "Back to live" to reconnect.`);
+  if (loadCsv(out.join('\n'), name)) toast(`Opened ${files.length} parts as one drive (${fmtTime(off, 1)})${App.markers.length ? ' · ' + App.markers.length + ' markers' : ''}. Click "Back to live" to reconnect.`);
   updateConnectButton(); closeModal();
 }
 
@@ -1136,16 +1143,18 @@ let FONT = null; const font = (px = 11) => (FONT || (FONT = getComputedStyle(doc
 const RPM_BINS = [500,800,1400,1800,2000,2600,3100,3700,4300,4900,5400,6000,6500,7000,7200,7500];
 const LOAD_BINS = [25,35,40,45,55,67,80,90,100,115,130,145,160,175,190,205];
 const TPS_BINS = [0,2,5,10,15,20,30,40,50,60,70,80,90,100];
+// Drawn from 25 % up: the darkest quarter cannot be told from the black background.
 const VIRIDIS = [[68,1,84],[72,40,120],[62,74,137],[49,104,142],[38,130,142],[31,158,137],[53,183,121],[110,206,88],[181,222,43],[253,231,37]];
 function cmapRGB(t, diverging){
   if (!isFinite(t)) return [80, 80, 80];
   t = Math.max(0, Math.min(1, t));
   if (diverging){ const A = [56,120,220], M = [96,99,106], B = [226,72,72]; const [p, q, u] = t < 0.5 ? [A, M, t * 2] : [M, B, (t - 0.5) * 2]; return p.map((v, i) => Math.round(v + (q[i] - v) * u)); }
-  const x = t * (VIRIDIS.length - 1), i = Math.min(VIRIDIS.length - 2, Math.floor(x)), u = x - i;
+  const x = (0.25 + 0.75 * t) * (VIRIDIS.length - 1), i = Math.min(VIRIDIS.length - 2, Math.floor(x)), u = x - i;
   return VIRIDIS[i].map((v, k) => Math.round(v + (VIRIDIS[i + 1][k] - v) * u));
 }
 const rgb = a => `rgb(${a[0]},${a[1]},${a[2]})`;
-const lum = a => (0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]) / 255;
+// black or white text, whichever has more contrast on this cell color (WCAG luminance; the two are equal at 0.179)
+const lum = a => { const [r, g, b] = a.map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 function niceStep(range, target){ const raw = range / Math.max(1, target), p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
 function niceTimeStep(span, maxTicks){ for (const s of [0.1,0.2,0.5,1,2,5,10,15,30,60,120,300,600,900,1800,3600]) if (span / s <= Math.max(2, maxTicks)) return s; return 7200; }
 function fmtTime(t, step){
@@ -1191,11 +1200,11 @@ function columnMinMax(st, c, i0, i1, t0, sx, ncol){
   }
   return [mn, mx];
 }
-// Many small squares coloured by a 0..1 value (fs) or one colour: counting-sorted into colour buckets so the
-// canvas switches fill colour a few dozen times instead of once per point.
+// Many small squares colored by a 0..1 value (fs) or one color: counting-sorted into color buckets so the
+// canvas switches fill color a few dozen times instead of once per point.
 function drawBuckets(ctx, xs, ys, fs, n, size, div, solid){
   const h = size / 2;
-  if (!fs){ ctx.fillStyle = solid || '#338ced'; ctx.beginPath(); for (let k = 0; k < n; k++) ctx.rect(xs[k] - h, ys[k] - h, size, size); ctx.fill(); return; }
+  if (!fs){ ctx.fillStyle = solid || PALETTE[0]; ctx.beginPath(); for (let k = 0; k < n; k++) ctx.rect(xs[k] - h, ys[k] - h, size, size); ctx.fill(); return; }
   const NB = 48, start = new Uint32Array(NB + 1), bk = new Uint8Array(n), order = new Uint32Array(n);
   for (let k = 0; k < n; k++){ let f = fs[k]; f = f !== f || f < 0 ? 0 : f > 1 ? 1 : f; const q = Math.round(f * (NB - 1)); bk[k] = q; start[q + 1]++; }
   for (let q = 1; q <= NB; q++) start[q] += start[q - 1];
@@ -1242,7 +1251,7 @@ class Panel {
     this.spec = spec; this.id = spec.id || (spec.id = uid()); this.seq = ++panelSeq;
     this.el = el('div', 'panel p-' + (spec.type || 'x')); this.head = el('div', 'phead'); this.body = el('div', 'pbody'); this.grip = el('div', 'pgrip');
     this.el.append(this.head, this.body, this.grip); this.el._panel = this;
-    const fs = el('button', 'fsbtn', '⛶'); fs.title = 'Full screen (Esc to leave)'; fs.onclick = e => { e.stopPropagation(); toggleFullPanel(this); }; this.el.appendChild(fs);
+    const fs = el('button', 'fsbtn', '⛶'); fs.title = 'Full screen (Esc to exit)'; fs.onclick = e => { e.stopPropagation(); toggleFullPanel(this); }; this.el.appendChild(fs);
     this.needs = true; this.visible = true;
     this.wireCommon();
   }
@@ -1319,26 +1328,26 @@ class StripPanel extends Panel {
   freeColor(){ const used = new Set(this.spec.traces.map(t => t.color)); return PALETTE.find(c => !used.has(c)) || PALETTE[this.spec.traces.length % 8]; }
   present(){ return this.spec.traces.filter(t => !App.store || chanOf(t.name)); }
   buildHead(){
-    const fz = el('button', 'ghost', this.isFrozen() ? 'Y frozen' : 'Y auto');
-    fz.title = 'Toggle Y autoscale / freeze'; fz.onclick = () => this.toggleFreeze();
+    const fz = el('button', 'ghost', this.isFrozen() ? 'Y fixed' : 'Y auto');
+    fz.title = 'Switch between automatic and fixed Y scale'; fz.onclick = () => this.toggleFreeze();
     this.headCommon([fz]); this.chips = [];
     const traces = this.present();
     this.axrow = el('div', 'axrow'); this.lbox = el('div', 'axgrp l'); this.rbox = el('div', 'axgrp r hidden');
-    const ll = el('span', 'axlbl', '◀ LEFT'), rl = el('span', 'axlbl', 'RIGHT ▶'); ll.title = 'Traces on the left axis'; rl.title = 'Traces on the right axis';
+    const ll = el('span', 'axlbl', 'Left axis'), rl = el('span', 'axlbl', 'Right axis'); ll.title = 'Traces on the left axis'; rl.title = 'Traces on the right axis';
     this.lbox.appendChild(ll); this.rbox.appendChild(rl); this.rlbl = rl; this.axrow.append(this.lbox, this.rbox); this.head.append(this.axrow);
     traces.forEach(tr => {
       const chip = el('span', 'chip'), lk = el('span', 'lk'), v = el('span', 'cv', '—'), n = el('span', 'cn', tr.name), ax = el('span', 'ax', 'A'), x = el('button', 'cx', '✕');
-      lk.style.color = this.traceColor(tr); lk.title = 'Change colour'; lk.onclick = e => colorPop(e.currentTarget, tr.color, c => { tr.color = c; lk.style.color = c; chip.style.setProperty('--tc', c); viewChanged(); this.needs = true; });
-      ax.title = 'Axis: auto → pin left → pin right (click to change)'; ax.onclick = () => { tr.axis = tr.axis === 'L' ? 'R' : tr.axis === 'R' ? 'auto' : 'L'; viewChanged(); this.needs = true; };
+      lk.style.color = this.traceColor(tr); lk.title = 'Change color'; lk.onclick = e => colorPop(e.currentTarget, tr.color, c => { tr.color = c; lk.style.color = c; chip.style.setProperty('--tc', c); viewChanged(); this.needs = true; });
+      ax.title = 'Axis: automatic, left or right. Click to change.'; ax.onclick = () => { tr.axis = tr.axis === 'L' ? 'R' : tr.axis === 'R' ? 'auto' : 'L'; viewChanged(); this.needs = true; };
       x.title = 'Remove ' + tr.name; x.onclick = () => { this.spec.traces.splice(this.spec.traces.indexOf(tr), 1); viewChanged(); this.buildHead(); this.needs = true; refreshChannelList(true); };
       chip.classList.add('colored'); chip.style.setProperty('--tc', tr.color); chip.classList.toggle('off', !!tr.hidden);
-      const sm = el('span', 'sm'); sm.title = 'Smoothed — right-click to change';
-      chip.title = 'Click: show / hide this trace · Right-click: limits, smoothing, colour';
+      const sm = el('span', 'sm'); sm.title = 'Smoothed. Right-click to change.';
+      chip.title = 'Click to show or hide. Right-click for limits, smoothing and color.';
       chip.onclick = e => { if (e.target.closest('.lk,.ax,.cx')) return; this.toggleTrace(tr); };
       chip.oncontextmenu = e => { e.preventDefault(); this.traceMenu(tr, e.clientX, e.clientY, null); };
       chip.append(lk, v, n, sm, ax, x); this.lbox.appendChild(chip); this.chips.push({ tr, v, ax, chip, sm, side: 'L' });
     });
-    if (App.store && !traces.length){ const m = el('span', 'cn', this.spec.traces.length ? 'none of these channels are in the stream' : 'drag channels here'); m.style.cssText = 'color:var(--text-dim);font-size:12px;margin-left:6px'; this.head.appendChild(m); }
+    if (App.store && !traces.length){ const m = el('span', 'cn', this.spec.traces.length ? 'None of these channels are in the data' : 'Drag channels here'); m.style.cssText = 'color:var(--text-dim);font-size:12px;margin-left:6px'; this.head.appendChild(m); }
     this.needs = true;
   }
   isFrozen(){ return this.spec.yL.mode !== 'auto' || this.spec.yR.mode !== 'auto'; }
@@ -1350,7 +1359,7 @@ class StripPanel extends Panel {
   }
   addChannel(name){
     if (this.spec.traces.some(t => t.name === name)) return;
-    if (this.spec.traces.length >= 10){ toast('A plot holds up to 10 traces — add another plot.'); return; }
+    if (this.spec.traces.length >= 10){ toast('A plot can hold 10 traces. Add another plot.'); return; }
     this.spec.traces.push({ name, color: this.freeColor(), axis: 'auto' }); viewChanged(); this.buildHead(); refreshChannelList(true);
   }
   toggleTrace(tr, show){
@@ -1358,7 +1367,7 @@ class StripPanel extends Panel {
     const ch = this.chips && this.chips.find(c => c.tr === tr); if (ch) ch.chip.classList.toggle('off', !!tr.hidden);
     viewChanged(); this.needs = true; App.dirty = true;
   }
-  // Right-click menu for one trace: show / hide, limits, smoothing, colour, axis.
+  // Right-click menu for one trace: show / hide, limits, smoothing, color, axis.
   traceMenu(tr, x, y, yVal){
     const at = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) };
     const p = openPop(at), c = chanOf(tr.name), U = c ? unitFor(c) : { u: '', f: v => v, inv: v => v, d: 2 }, dec = U.d ?? 2;
@@ -1372,7 +1381,7 @@ class StripPanel extends Panel {
           const fm = v => fmtNum(v, Math.max(0, dec), c.kind), u = U.u ? ' ' + U.u : '';
           const s = el('div', 'hint', `On screen: min ${fm(a)} · avg ${fm(U.f(sum / n))} · max ${fm(b)}${u}`); s.style.margin = '0 0 4px'; p.appendChild(s); } } }
     const mi = (t, fn) => { const b = el('button', 'mi', t); b.onclick = () => { closePops(); fn(); }; p.appendChild(b); return b; };
-    mi(tr.hidden ? '👁 Show trace' : '⦸ Hide trace', () => this.toggleTrace(tr));
+    mi(tr.hidden ? 'Show trace' : 'Hide trace', () => this.toggleTrace(tr));
     p.appendChild(el('hr'));
     // limits (stored in ECU units, shown in display units)
     const lim = (key, label) => { const l = el('label', null, label + (U.u ? ` (${U.u})` : '')), i = el('input'); i.type = 'number'; i.step = 'any'; i.placeholder = 'none';
@@ -1386,7 +1395,7 @@ class StripPanel extends Panel {
       b.onclick = () => { tr.limLo = U.inv(yVal); loIn.value = fmtNum(yVal, Math.max(0, dec)); viewChanged(); this.needs = true; this.refresh(); };
       row.append(a, b); p.appendChild(row);
     }
-    { const l = el('label', null, 'Warning banner when outside limits'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!tr.limWarn; cb.onchange = () => { if (cb.checked) tr.limWarn = true; else delete tr.limWarn; viewChanged(); }; l.appendChild(cb); p.appendChild(l); }
+    { const l = el('label', null, 'Show a warning when outside the limits'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!tr.limWarn; cb.onchange = () => { if (cb.checked) tr.limWarn = true; else delete tr.limWarn; viewChanged(); }; l.appendChild(cb); p.appendChild(l); }
     { const b = el('button', 'mi dim', 'Clear limits'); b.onclick = () => { delete tr.limHi; delete tr.limLo; delete tr.limWarn; hiIn.value = ''; loIn.value = ''; viewChanged(); this.needs = true; this.refresh(); }; p.appendChild(b); }
     p.appendChild(el('hr'));
     // smoothing
@@ -1394,7 +1403,7 @@ class StripPanel extends Panel {
     const sl = el('label', null, 'Smoothing'), seg = el('div', 'seg'), amt = el('input'); amt.type = 'number'; amt.step = 'any'; amt.min = 0; amt.style.width = '64px';
     const amtL = el('label'), unitS = el('span', 'hint'); unitS.style.margin = '0';
     const syncAmt = () => { const m = tr.smooth ? tr.smooth.mode : 'view'; amtL.classList.toggle('hidden', m === 'view' || m === 'off');
-      if (tr.smooth && tr.smooth.mode !== 'off'){ amt.value = tr.smooth.n; unitS.textContent = tr.smooth.mode === 'ema' ? 'time constant (s)' : 'samples (≈ ×0.1 s)'; } };
+      if (tr.smooth && tr.smooth.mode !== 'off'){ amt.value = tr.smooth.n; unitS.textContent = tr.smooth.mode === 'ema' ? 'time constant (s)' : 'samples (about 0.1 s each)'; } };
     const set = m => { if (m === 'view') delete tr.smooth; else if (m === 'off') tr.smooth = { mode: 'off' }; else tr.smooth = { mode: m, n: tr.smooth && tr.smooth.mode === m ? tr.smooth.n : (m === 'ema' ? 0.5 : 5) };
       for (const b of seg.children) b.classList.toggle('sel', b.dataset.m === m); syncAmt(); viewChanged(); this.needs = true; this.buildHead(); };
     for (const [m, t] of [['view', 'View' + (vs && vs.on !== false && vs.mode !== 'off' ? ' (' + (vs.mode === 'ema' ? 'EMA ' + vs.n + 's' : 'avg ' + vs.n) + ')' : '')], ['off', 'Off'], ['avg', 'Window avg'], ['ema', 'Exponential']]){
@@ -1402,12 +1411,12 @@ class StripPanel extends Panel {
     sl.appendChild(seg); p.appendChild(sl);
     amt.onchange = () => { if (tr.smooth && tr.smooth.mode !== 'off'){ tr.smooth.n = Math.max(tr.smooth.mode === 'ema' ? 0.02 : 2, +amt.value || 0); viewChanged(); this.needs = true; } };
     amtL.append(unitS, amt); p.appendChild(amtL); syncAmt();
-    if (!smoothSpec({ mode: 'avg', n: 5 }, c || {})) p.appendChild(el('div', 'hint', 'State / counter channels are never smoothed.'));
+    if (!smoothSpec({ mode: 'avg', n: 5 }, c || {})) p.appendChild(el('div', 'hint', 'State and counter channels are not smoothed.'));
     p.appendChild(el('hr'));
     { const l = el('label', null, 'One Y axis per trace in this plot'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!this.spec.multiAxis;
       cb.onchange = () => { this.spec.multiAxis = cb.checked; viewChanged(); this.needs = true; App.dirty = true; }; l.appendChild(cb); p.appendChild(l); }
-    if (Settings.editMode && c && smoothSpec({ mode: 'avg', n: 5 }, c)) mi('ƒ Make a smoothed maths channel…', () => mathSmoothedCopy(tr, this));
-    mi('Colour…', () => { const ch = this.chips.find(q => q.tr === tr); colorPop(ch ? ch.chip : at, tr.color, col => { tr.color = col; viewChanged(); this.buildHead(); this.needs = true; }); });
+    if (Settings.editMode && c && smoothSpec({ mode: 'avg', n: 5 }, c)) mi('Make a smoothed math channel…', () => mathSmoothedCopy(tr, this));
+    mi('Color…', () => { const ch = this.chips.find(q => q.tr === tr); colorPop(ch ? ch.chip : at, tr.color, col => { tr.color = col; viewChanged(); this.buildHead(); this.needs = true; }); });
     mi('Axis: ' + (tr.axis === 'L' ? 'pinned left → pin right' : tr.axis === 'R' ? 'pinned right → auto' : 'auto → pin left'), () => { tr.axis = tr.axis === 'L' ? 'R' : tr.axis === 'R' ? 'auto' : 'L'; viewChanged(); this.needs = true; });
     mi('Remove from plot', () => { this.spec.traces.splice(this.spec.traces.indexOf(tr), 1); viewChanged(); this.buildHead(); this.needs = true; refreshChannelList(true); });
     placePop(p, at);
@@ -1423,7 +1432,7 @@ class StripPanel extends Panel {
   menu(anchor){
     const p = openPop(anchor), s = this.spec; p.appendChild(el('h4', null, s.title || 'Plot'));
     const chk = (label, key) => { const l = el('label', null, label), c = el('input'); c.type = 'checkbox'; c.checked = !!s[key]; c.onchange = () => { s[key] = c.checked; viewChanged(); this.needs = true; }; l.appendChild(c); p.appendChild(l); };
-    chk('Show data points', 'dots'); chk('Colour-scale bands', 'bands'); chk('One Y axis per trace (own scale and colour)', 'multiAxis');
+    chk('Show data points', 'dots'); chk('Color-scale bands', 'bands'); chk('One Y axis per trace (own scale and color)', 'multiAxis');
     for (const side of ['L', 'R']){
       const y = s['y' + side], l = el('label', null, (side === 'L' ? 'Left' : 'Right') + ' Y min / max'), a = el('input'), b = el('input');
       a.type = b.type = 'number'; a.step = b.step = 'any'; a.placeholder = b.placeholder = 'auto'; a.style.width = b.style.width = '70px';
@@ -1431,7 +1440,7 @@ class StripPanel extends Panel {
       const set = () => { if (a.value === '' || b.value === '') s['y' + side] = { mode: 'auto' }; else s['y' + side] = { mode: 'fixed', min: +a.value, max: +b.value }; viewChanged(); this.buildHead(); };
       a.onchange = b.onchange = set; const w = el('span'); w.style.display = 'flex'; w.style.gap = '4px'; w.append(a, b); l.appendChild(w); p.appendChild(l);
     }
-    const add = el('button', 'mi', '＋ Add channel…'); add.onclick = async () => { closePops(); const n = await askChannel('Add channel to ' + (s.title || 'plot')); if (n) this.addChannel(n); }; p.appendChild(add);
+    const add = el('button', 'mi', 'Add channel…'); add.onclick = async () => { closePops(); const n = await askChannel('Add channel to ' + (s.title || 'plot')); if (n) this.addChannel(n); }; p.appendChild(add);
     p.appendChild(el('hr')); this.menuCommon(p); placePop(p, anchor);
   }
   wirePlot(){
@@ -1510,7 +1519,7 @@ class StripPanel extends Panel {
       if (!kr) for (const k of ['limHi', 'limLo']) if (isFinite(tr[k])){ const v = U.f(tr[k]); if (v < lo) lo = v; if (v > hi) hi = v; }
       series.push({ tr, c, d, U, lo, hi, side: 'L', fixed: !!kr });
     }
-    // "One axis per trace": every trace gets its own auto-scaled Y axis in its own colour, alternating left / right
+    // "One axis per trace": every trace gets its own auto-scaled Y axis in its own color, alternating left / right
     const multi = !!s.multiAxis && series.length > 1;
     if (multi){ let k = 0; for (const S of series) S.side = S.tr.axis === 'L' || S.tr.axis === 'R' ? S.tr.axis : (k++ % 2 ? 'R' : 'L'); }
     else this.assignAxes(series);
@@ -1539,7 +1548,7 @@ class StripPanel extends Panel {
     this.lastRanges = { L: RL, R: RR };
     this.geom = { L: Lg, sx, t0, t1, top, ph, YL, YR, RL, RR, multi };
     ctx.font = font(11); ctx.textBaseline = 'middle';
-    // colour-scale bands behind the data (only when one trace has the axis to itself)
+    // color-scale bands behind the data (only when one trace has the axis to itself)
     if (s.bands && !multi) for (const side of hasR ? ['L', 'R'] : ['L']){
       const onAxis = series.filter(q => q.side === side); if (onAxis.length !== 1 || !Settings.scales[onAxis[0].c.name]) continue; const S = onAxis[0];
       const Y = S.Y; let prev = -Infinity;
@@ -1552,11 +1561,11 @@ class StripPanel extends Panel {
       }
     }
     // grid + y labels
-    const axColor = side => { const on = series.filter(S => S.side === side); return on.length ? on[0].tr.color : '#9c9c9c'; };
+    const axColor = side => { const on = series.filter(S => S.side === side); return on.length ? on[0].tr.color : '#9a9a9a'; };
     const ticks = (r, Y, x, align, col, grid) => {
       const step = niceStep(r[1] - r[0], Math.max(2, Math.floor(ph / 30))), dec = Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
       ctx.textAlign = align;
-      if (grid){ ctx.strokeStyle = '#23262b'; ctx.lineWidth = 1; ctx.beginPath();
+      if (grid){ ctx.strokeStyle = '#1f1f1f'; ctx.lineWidth = 1; ctx.beginPath();
         for (let v = Math.ceil(r[0] / step) * step; v <= r[1] + 1e-9; v += step){ const y = Math.round(Y(v)) + 0.5; if (y < top - 1 || y > top + ph + 1) continue; ctx.moveTo(Lg, y); ctx.lineTo(W - Rg, y); }
         ctx.stroke(); }
       ctx.fillStyle = col;
@@ -1574,31 +1583,31 @@ class StripPanel extends Panel {
       ctx.font = font(11);
     } else {
       ticks(RL, YL, Lg - 5, 'right', axColor('L'), true); if (RR) ticks(RR, YR, W - Rg + 5, 'left', axColor('R'), false);
-      // unit titles above each axis, in the colour of that axis' trace
+      // unit titles above each axis, in the color of that axis' trace
       const unitTitle = side => { const on = series.filter(S => S.side === side); const u = [...new Set(on.map(S => S.U.u).filter(Boolean))].join(' · ');
-        const lbl = (side === 'L' ? '◀ ' : '') + (u || (on.length === 1 ? 'state' : '')) + (side === 'R' ? ' ▶' : '');
+        const lbl = (u || (on.length === 1 ? 'state' : ''));
         ctx.font = font(11); ctx.textBaseline = 'middle'; ctx.fillStyle = axColor(side); ctx.textAlign = side === 'L' ? 'left' : 'right';
         ctx.fillText(lbl, side === 'L' ? 4 : W - 4, 9); };
       if (series.some(S => S.side === 'L')) unitTitle('L'); if (RR) unitTitle('R');
     }
     const nHidden = s.traces.filter(t => t.hidden && (!App.store || chanOf(t.name))).length;
-    if (nHidden){ ctx.font = font(10.5); ctx.textAlign = 'center'; ctx.fillStyle = '#6b6f76'; ctx.fillText(`${nHidden} hidden`, Lg + pw / 2, 9); ctx.font = font(11); }
+    if (nHidden){ ctx.font = font(10.5); ctx.textAlign = 'center'; ctx.fillStyle = '#9a9a9a'; ctx.fillText(`${nHidden} hidden`, Lg + pw / 2, 9); ctx.font = font(11); }
     ctx.textBaseline = 'middle';
     // time grid + labels
     const tstep = niceTimeStep(t1 - t0, pw / 80), base = st && st.t0 !== null ? st.t0 : 0;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.strokeStyle = '#1f2226'; ctx.beginPath();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.strokeStyle = '#1f1f1f'; ctx.beginPath();
     for (let t = Math.ceil((t0 - base) / tstep) * tstep + base; t <= t1 + 1e-9; t += tstep){ const x = Math.round(Lg + (t - t0) * sx) + 0.5; ctx.moveTo(x, top); ctx.lineTo(x, top + ph); }
-    ctx.stroke(); ctx.fillStyle = '#6b6f76';
+    ctx.stroke(); ctx.fillStyle = '#9a9a9a';
     for (let t = Math.ceil((t0 - base) / tstep) * tstep + base; t <= t1 + 1e-9; t += tstep){ const x = Math.round(Lg + (t - t0) * sx) + 0.5; ctx.fillText(fmtTime(t - base, tstep), x, H - 3); }
-    ctx.strokeStyle = '#3a3e45'; ctx.beginPath(); ctx.moveTo(Lg, top + ph + 0.5); ctx.lineTo(W - Rg, top + ph + 0.5); ctx.stroke();
+    ctx.strokeStyle = '#3a3a3a'; ctx.beginPath(); ctx.moveTo(Lg, top + ph + 0.5); ctx.lineTo(W - Rg, top + ph + 0.5); ctx.stroke();
     // markers (M key): dotted amber lines with their number
     if (App.markers && App.markers.length){
-      ctx.save(); ctx.strokeStyle = '#ffb020'; ctx.fillStyle = '#ffb020'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1; ctx.font = font(10.5); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.save(); ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1; ctx.font = font(10.5); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       App.markers.forEach((mt, k) => { if (mt < t0 || mt > t1) return; const x = Math.round(Lg + (mt - t0) * sx) + 0.5;
         ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + ph); ctx.stroke(); ctx.fillText('M' + (k + 1), x + 3, top + 1); });
       ctx.restore();
     }
-    // limit lines (dashed, trace colour) — drawn even without data
+    // limit lines (dashed, trace color) — drawn even without data
     ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.font = font(10.5); ctx.textBaseline = 'bottom'; ctx.textAlign = 'right';
     for (const S of series){ const Y = S.Y;
       for (const k of ['limHi', 'limLo']){ if (!isFinite(S.tr[k])) continue; const v = S.U.f(S.tr[k]), y = Math.round(Y(v)) + 0.5; if (y < top - 1 || y > top + ph + 1) continue;
@@ -1642,6 +1651,7 @@ class StripPanel extends Panel {
       const Y = S.Y;
       for (const k of ['limHi', 'limLo']){ if (!isFinite(S.tr[k])) continue; const yl = Y(S.U.f(S.tr[k]));
         ctx.save(); ctx.beginPath(); if (k === 'limHi') ctx.rect(Lg, top - 2, pw, Math.max(0, yl - top + 2)); else ctx.rect(Lg, yl, pw, Math.max(0, top + ph + 2 - yl)); ctx.clip();
+        if (!P.fill){ ctx.globalAlpha = 0.4; paint(P, '#ff3b3b', 6); ctx.globalAlpha = 1; }   // wide halo: red must stand out on an orange trace too
         paint(P, '#ff3b3b', smoothed ? 2.4 : 2); ctx.restore(); }
       if (showDots){ ctx.fillStyle = S.tr.color; ctx.beginPath(); const Yd = Y, f = S.U.f, b = S.d.buf;
         for (let i = i0; i <= i1; i++){ const p = st.phys(i), v = f(b[p]); if (v !== v) continue; const x = Lg + (st.t[p] - t0) * sx, y = Yd(v); ctx.rect(x - 1.3, y - 1.3, 2.6, 2.6); }
@@ -1658,9 +1668,9 @@ class StripPanel extends Panel {
     const tc = App.cursorT;
     if (tc === null || tc < g.t0 || tc > g.t1) return;
     const cx = g.L + (tc - g.t0) * g.sx;
-    ctx.strokeStyle = '#8a8f98'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, g.top); ctx.lineTo(Math.round(cx) + 0.5, g.top + g.ph); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#9a9a9a'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, g.top); ctx.lineTo(Math.round(cx) + 0.5, g.top + g.ph); ctx.stroke(); ctx.setLineDash([]);
     for (const S of this.series || []){ const v = S.U.f(st.valueAt(S.d, tc)); if (!isFinite(v)) continue; const Y = S.Y; if (!Y) continue; const y = Y(v); if (y < g.top - 2 || y > g.top + g.ph + 2) continue;
-      ctx.beginPath(); ctx.arc(cx, y, 4, 0, Math.PI * 2); ctx.fillStyle = S.tr.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#17181b'; ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(cx, y, 4, 0, Math.PI * 2); ctx.fillStyle = S.tr.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); }
   }
   refresh(){
     const st = App.store; if (!this.chips) return;
@@ -1738,7 +1748,7 @@ class MapPanel extends Panel {
   addChannel(name){ this.spec.z = name; viewChanged(); this.buildHead(); }
   chanInput(key, label){
     const l = el('label', null, label), i = el('input'); i.setAttribute('list', 'chanNames'); i.value = this.spec[key] || ''; i.placeholder = key === 'z' || key === 'c' ? '(none)' : 'channel';
-    i.onchange = () => { const v = i.value.trim(); if (v && App.store && !chanOf(v)){ toast(`"${v}" is not in the stream`, true); i.value = this.spec[key] || ''; return; }
+    i.onchange = () => { const v = i.value.trim(); if (v && App.store && !chanOf(v)){ toast(`"${v}" is not in the data`, true); i.value = this.spec[key] || ''; return; }
       this.spec[key] = v; if (key === 'x') this.spec.xb = null; if (key === 'y') this.spec.yb = null; viewChanged(); this.needs = true; };
     l.appendChild(i); return l;
   }
@@ -1804,7 +1814,7 @@ class MapPanel extends Panel {
     const st = App.store, s = this.spec, [ctx, W, H] = sizeCanvas(this.cv); ctx.clearRect(0, 0, W, H);
     const cx = chanOf(s.x), cy = chanOf(s.y), cz = s.z ? chanOf(s.z) : null;
     ctx.font = font(11);
-    if (!st || !cx || !cy){ ctx.fillStyle = '#6b6f76'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : `Choose channels for X and Y${!cx ? ' (' + s.x + ' not in stream)' : !cy ? ' (' + s.y + ' not in stream)' : ''}`, W / 2, H / 2); return; }
+    if (!st || !cx || !cy){ ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : `Choose channels for X and Y${!cx ? ' (' + s.x + ' not in the data)' : !cy ? ' (' + s.y + ' not in the data)' : ''}`, W / 2, H / 2); return; }
     if (s.mode === 'grid' && cz) this.drawGrid(ctx, W, H, st, cx, cy, cz);
     else this.drawScatter(ctx, W, H, st, cx, cy, cz);
   }
@@ -1822,17 +1832,17 @@ class MapPanel extends Panel {
       const y = Tg + (ny - 1 - j) * chh;
       for (let i = 0; i < nx; i++){
         const k = j * nx + i, x = Lg + i * cw;
-        if (!B.cnt[k]){ ctx.fillStyle = '#1b1c20'; ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1); continue; }
+        if (!B.cnt[k]){ ctx.fillStyle = '#141414'; ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1); continue; }
         const v = UZ.f(B.sum[k] / B.cnt[k]), c = cmapRGB((v - zmin) / (zmax - zmin || 1), div);
         ctx.globalAlpha = B.cnt[k] < 3 ? 0.55 : 1; ctx.fillStyle = rgb(c); ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1); ctx.globalAlpha = 1;
-        if (showTxt){ ctx.fillStyle = lum(c) > 0.55 ? '#111' : '#f2f2f2'; ctx.fillText(fmtNum(v, UZ.d ?? 1, cz.kind), x + cw / 2, y + chh / 2 + 0.5); }
+        if (showTxt){ ctx.fillStyle = lum(c) > 0.179 ? '#000' : '#fff'; ctx.fillText(fmtNum(v, UZ.d ?? 1, cz.kind), x + cw / 2, y + chh / 2 + 0.5); }
       }
     }
-    ctx.font = font(10.5); ctx.fillStyle = '#9c9c9c';
+    ctx.font = font(10.5); ctx.fillStyle = '#9a9a9a';
     const xEvery = Math.max(1, Math.ceil(34 / cw)), yEvery = Math.max(1, Math.ceil(14 / chh));
     ctx.textAlign = 'center'; for (let i = 0; i < nx; i += xEvery) ctx.fillText(fmtNum(UX.f(xb[i]), UX.d ?? 0), Lg + i * cw + cw / 2, H - Bg + 10);
     ctx.textAlign = 'right'; for (let j = 0; j < ny; j += yEvery) ctx.fillText(fmtNum(UY.f(yb[j]), UY.d ?? 0), Lg - 5, Tg + (ny - 1 - j) * chh + chh / 2);
-    ctx.save(); ctx.fillStyle = '#6b6f76'; ctx.textAlign = 'left'; ctx.fillText(`${cy.name}${UY.u ? ' (' + UY.u + ')' : ''} ↑   ${cx.name}${UX.u ? ' (' + UX.u + ')' : ''} →   cell = average ${cz.name}${UZ.u ? ' (' + UZ.u + ')' : ''} · faded = under 3 samples`, 4, H - 3); ctx.restore();
+    ctx.save(); ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'left'; ctx.fillText(`${cy.name}${UY.u ? ' (' + UY.u + ')' : ''} ↑   ${cx.name}${UX.u ? ' (' + UX.u + ')' : ''} →   cell = average ${cz.name}${UZ.u ? ' (' + UZ.u + ')' : ''} · faded = under 3 samples`, 4, H - 3); ctx.restore();
     // live operating point + trail and the hover read-out are drawn on the overlay
     this.trailPos = (xv, yv) => [Lg + (fracIdx(xb, xv) + 0.5) * cw, Tg + (ny - 1 - fracIdx(yb, yv) + 0.5) * chh];
     this.gridInfo = { Lg, Tg, cw, chh, nx, ny, xb, yb, UX, UY, UZ, cx, cy, cz, B };
@@ -1860,21 +1870,21 @@ class MapPanel extends Panel {
     const div = cz && isDiverging(cz); if (div){ const m = Math.max(Math.abs(zl), Math.abs(zh), 1e-6); zl = -m; zh = m; }
     const Lg = 46, Bg = 30, Tg = 6, Rg = cz ? 54 : 8, pw = W - Lg - Rg, ph = H - Tg - Bg;
     const X = v => Lg + (UX.f(v) - xl) / (xh - xl) * pw, Y = v => Tg + (yh - UY.f(v)) / (yh - yl) * ph;
-    ctx.font = font(10.5); ctx.fillStyle = '#9c9c9c'; ctx.strokeStyle = '#23262b';
+    ctx.font = font(10.5); ctx.fillStyle = '#9a9a9a'; ctx.strokeStyle = '#1f1f1f';
     const xs = niceStep(xh - xl, pw / 70), ys = niceStep(yh - yl, ph / 28);
     const dx = Math.max(0, -Math.floor(Math.log10(xs) + 1e-9)), dy = Math.max(0, -Math.floor(Math.log10(ys) + 1e-9));
     ctx.textAlign = 'center'; for (let v = Math.ceil(xl / xs) * xs; v <= xh; v += xs){ const x = Lg + (v - xl) / (xh - xl) * pw; ctx.beginPath(); ctx.moveTo(x, Tg); ctx.lineTo(x, Tg + ph); ctx.stroke(); ctx.fillText(v.toFixed(dx), x, Tg + ph + 12); }
     ctx.textAlign = 'right'; for (let v = Math.ceil(yl / ys) * ys; v <= yh; v += ys){ const y = Tg + (yh - v) / (yh - yl) * ph; ctx.beginPath(); ctx.moveTo(Lg, y); ctx.lineTo(Lg + pw, y); ctx.stroke(); ctx.fillText(v.toFixed(dy), Lg - 4, y + 3); }
-    ctx.fillStyle = '#6b6f76'; ctx.textAlign = 'center'; ctx.fillText(`${cx.name}${UX.u ? ' (' + UX.u + ')' : ''}`, Lg + pw / 2, H - 3);
+    ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'center'; ctx.fillText(`${cx.name}${UX.u ? ' (' + UX.u + ')' : ''}`, Lg + pw / 2, H - 3);
     ctx.save(); ctx.translate(10, Tg + ph / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(`${cy.name}${UY.u ? ' (' + UY.u + ')' : ''}`, 0, 0); ctx.restore();
     { const n = Math.ceil((i1 - i0 + 1) / stride) + 1, xs = new Float32Array(n), ys = new Float32Array(n), fs = cz ? new Float32Array(n) : null; let m = 0;
       for (let i = i0; i <= i1; i += stride){ const p = st.phys(i), xv = cx.buf[p], yv = cy.buf[p]; if (xv !== xv || yv !== yv) continue;
         xs[m] = X(xv); ys[m] = Y(yv); if (fs) fs[m] = (UZ.f(cz.buf[p]) - zl) / (zh - zl || 1); m++; }
       drawBuckets(ctx, xs, ys, fs, m, 2.5, div); }
-    if (cz){ // colour bar
+    if (cz){ // color bar
       for (let k = 0; k < ph; k++){ ctx.fillStyle = rgb(cmapRGB(1 - k / ph, div)); ctx.fillRect(W - Rg + 8, Tg + k, 10, 1.2); }
-      ctx.fillStyle = '#9c9c9c'; ctx.textAlign = 'left'; ctx.fillText(fmtNum(zh, UZ.d), W - Rg + 21, Tg + 8); ctx.fillText(fmtNum(zl, UZ.d), W - Rg + 21, Tg + ph);
-      ctx.save(); ctx.translate(W - 4, Tg + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = '#6b6f76'; ctx.fillText(cz.name, 0, 0); ctx.restore(); }
+      ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'left'; ctx.fillText(fmtNum(zh, UZ.d), W - Rg + 21, Tg + 8); ctx.fillText(fmtNum(zl, UZ.d), W - Rg + 21, Tg + ph);
+      ctx.save(); ctx.translate(W - 4, Tg + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = '#9a9a9a'; ctx.fillText(cz.name, 0, 0); ctx.restore(); }
     this.trailPos = (xv, yv) => [X(xv), Y(yv)];
   }
 }
@@ -1887,7 +1897,7 @@ class Plot3DPanel extends MapPanel {
     super(spec); this.acceptsChannel = true;
   }
   modes(){ return [['surface', 'Surface'], ['points', 'Points']]; }
-  extraInputs(ctl){ if (this.spec.mode === 'points') ctl.appendChild(this.chanInput('c', 'Colour')); }
+  extraInputs(ctl){ if (this.spec.mode === 'points') ctl.appendChild(this.chanInput('c', 'Color')); }
   wireMap(){
     let drag = null;
     this.cv.addEventListener('pointerdown', e => { if (e.button !== 0) return; this.cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, yaw: this.spec.yaw, pitch: this.spec.pitch }; });
@@ -1900,7 +1910,7 @@ class Plot3DPanel extends MapPanel {
     this.baseStamp++; this.P3 = null;
     const st = App.store, s = this.spec, [ctx, W, H] = sizeCanvas(this.cv); ctx.clearRect(0, 0, W, H);
     const cx = chanOf(s.x), cy = chanOf(s.y), cz = chanOf(s.z); ctx.font = font(11);
-    if (!st || !cx || !cy || !cz){ ctx.fillStyle = '#6b6f76'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : 'Choose X, Y and Z channels that are in the stream', W / 2, H / 2); return; }
+    if (!st || !cx || !cy || !cz){ ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : 'Choose X, Y and Z channels that are in the data', W / 2, H / 2); return; }
     const UX = unitFor(cx), UY = unitFor(cy), UZ = unitFor(cz), cc = s.mode === 'points' && s.c ? chanOf(s.c) : null, UC = cc ? unitFor(cc) : null;
     let i0 = 0, i1 = st.n - 1; if (s.src === 'window'){ const [t0, t1] = viewRange(); i0 = Math.max(0, st.lowerBound(t0)); i1 = Math.min(st.n - 1, st.lowerBound(t1)); }
     const stride = Math.max(1, Math.floor((i1 - i0 + 1) / 12000));
@@ -1918,13 +1928,13 @@ class Plot3DPanel extends MapPanel {
     const N = (v, a) => (v - R[a][0]) / (R[a][1] - R[a][0]) * 2 - 1;
     // box + axis labels
     const corners = []; for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) corners.push([x, y, z]);
-    ctx.strokeStyle = '#2f3238'; ctx.lineWidth = 1;
+    ctx.strokeStyle = '#3a3a3a'; ctx.lineWidth = 1;
     for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++){ const d = corners[a].reduce((n, v, k) => n + (v !== corners[b][k] ? 1 : 0), 0); if (d !== 1) continue;
       const p = proj(...corners[a]), q = proj(...corners[b]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
-    ctx.fillStyle = '#9c9c9c'; ctx.font = font(10.5); ctx.textAlign = 'center';
+    ctx.fillStyle = '#9a9a9a'; ctx.font = font(10.5); ctx.textAlign = 'center';
     const axisTicks = (a, mk, label, U) => { const st2 = niceStep(R[a][1] - R[a][0], 4);
       const dd = Math.max(0, Math.min(3, -Math.floor(Math.log10(st2) + 1e-9))); for (let v = Math.ceil(R[a][0] / st2) * st2; v <= R[a][1] + 1e-9; v += st2){ const p = proj(...mk(N(v, a))); ctx.fillText(v.toFixed(dd), p[0], p[1]); }
-      const p = proj(...mk(1.28)); ctx.fillStyle = '#c9c9c9'; ctx.fillText(label + (U.u ? ' (' + U.u + ')' : ''), p[0], p[1]); ctx.fillStyle = '#9c9c9c'; };
+      const p = proj(...mk(1.28)); ctx.fillStyle = '#c9c9c9'; ctx.fillText(label + (U.u ? ' (' + U.u + ')' : ''), p[0], p[1]); ctx.fillStyle = '#9a9a9a'; };
     axisTicks(0, n => [n, -1.12, -1], cx.name, UX); axisTicks(1, n => [-1.12, n, -1], cy.name, UY); axisTicks(2, n => [-1.1, -1.1, n], cz.name, UZ);
     const div = isDiverging(cc || cz);
     if (s.mode === 'surface'){
@@ -1951,7 +1961,7 @@ class Plot3DPanel extends MapPanel {
         const q = proj(N(xv, 0), N(yv, 1), N(zv, 2)); xs[m] = q[0]; ys[m] = q[1]; fs[m] = ((cc ? UC.f(cc.buf[p]) : zv) - cl) / cr; m++; }
       drawBuckets(ctx, xs, ys, fs, m, 2.4, div);
     }
-    ctx.fillStyle = '#6b6f76'; ctx.textAlign = 'left'; ctx.fillText('drag = rotate · scroll = zoom · double-click = reset', 6, H - 6);
+    ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'left'; ctx.fillText('Drag to rotate, scroll to zoom, double-click to reset', 6, H - 6);
     this.P3 = i => { const p = st.phys(i); return proj(N(UX.f(cx.buf[p]), 0), N(UY.f(cy.buf[p]), 1), N(UZ.f(cz.buf[p]), 2)); };   // live point + trail, on the overlay
   }
   drawOv(){
@@ -2011,23 +2021,23 @@ function drawSpark(cv, c, f, i0, lo, hi, color){
 }
 
 /* ── Cluster: a motorsport-style analog dash ─────────────────────────────────
-   Shift-light LED bar across the top; a big analog tach (bezel, painted dial, white numerals, red-orange needle,
-   amber/red zones painted on the face up to the redline from Settings › Vehicle) with a gear window and digital speed;
-   boost and AFR dials on the left, timing and coolant on the right (bands from Settings › Colour scales where the
-   channel has one); race-dash data boxes for acceleration, torque and power along the bottom (15 s peaks).
+   Shift-light bar across the top; a large analog tach (thin ring, white numerals, orange needle, amber and red zones
+   up to the redline from Settings › Vehicle) with gear and speed; three dials on each side (bands from Settings › Color
+   scales where the channel has one); boxes for acceleration, torque and power along the bottom (15 s peaks).
+   Drawn flat in the crossknight.ai style: black, white, one grey. Other colors only mark ranges and warnings.
    The dial faces are drawn once into an off-screen layer; each frame only needles, digits and lights are drawn. */
-const CL = { bg: '#09090a', face0: '#17191c', face1: '#0b0c0e', bez0: '#6b7077', bez1: '#1b1d20', ink: '#ece8df', dim: '#8a8780', faint: '#3a3a3c',
-  needle: '#ff4a1c', amber: '#ffb000', good: '#43c25a', warn: '#f2a516', bad: '#e8352a', cold: '#4f8fd8', lcd: '#0d0f0c', lcdLine: '#2b2e2a' };
+const CL = { bg: '#000', ink: '#fff', dim: '#9a9a9a', line: '#3a3a3a', off: '#1f1f1f', needle: '#e8613c', amber: '#ffb000',
+  good: '#43c25a', warn: '#fbb315', bad: '#ff3b30', cold: '#5aa9ff', plus: '#4a9fe0', minus: '#e8613c' };
 const SIDE_A0 = Math.PI * 5 / 6, SIDE_SW = Math.PI * 4 / 3;   // side dials sweep 240°, leaving room for the readout
 const CL_DPR = 2;
-const CL_FONT = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif';
-const CLUSTER_GAUGES = {   // min / max / bands in ECU units; a channel with a colour scale uses that instead of these bands
-  map:    { names: ['MAP'], label: 'MAP', min: 0, max: 250, dec: 1, bands: [[100, 190, CL.good, 0.5], [190, 210, CL.warn], [210, 250, CL.bad]] },
-  afr:    { names: ['Int. WB AFR'], label: 'AFR', min: 10, max: 20, dec: 1, bands: [[10, 11, CL.warn], [11, 15.5, CL.good, 0.5], [15.5, 16.5, CL.warn], [16.5, 20, CL.bad]] },
-  timing: { names: ['Ign. Adv. Final'], label: 'TIMING', min: -10, max: 50, dec: 0, bands: [] },
-  iat:    { names: ['Intake Air Temp.'], label: 'AIR', min: -10, max: 90, dec: 0, bands: [[-10, 50, CL.good, 0.5], [50, 65.6, CL.warn], [65.6, 90, CL.bad]] },
-  clt:    { names: ['Coolant Temp.'], label: 'WATER', min: 40, max: 120, dec: 0, bands: [[40, 82.2, CL.cold], [82.2, 98.9, CL.good, 0.5], [98.9, 104.4, CL.warn], [104.4, 120, CL.bad]] },
-  batt:   { names: ['Battery Voltage'], label: 'BATT', min: 10, max: 16, dec: 1, bands: [[10, 12, CL.bad], [12, 12.8, CL.warn], [12.8, 14.8, CL.good, 0.5], [14.8, 15.2, CL.warn], [15.2, 16, CL.bad]] },
+const CL_FONT = 'Helvetica, Arial, sans-serif';
+const CLUSTER_GAUGES = {   // min / max / bands in ECU units; a channel with a color scale uses that instead of these bands
+  map:    { names: ['MAP'], label: 'MAP', min: 0, max: 250, dec: 1, bands: [[100, 190, CL.good, 0.8], [190, 210, CL.warn], [210, 250, CL.bad]] },
+  afr:    { names: ['Int. WB AFR'], label: 'AFR', min: 10, max: 20, dec: 1, bands: [[10, 11, CL.warn], [11, 15.5, CL.good, 0.8], [15.5, 16.5, CL.warn], [16.5, 20, CL.bad]] },
+  timing: { names: ['Ign. Adv. Final'], label: 'Timing', min: -10, max: 50, dec: 0, bands: [] },
+  iat:    { names: ['Intake Air Temp.'], label: 'Air temp', min: -10, max: 90, dec: 0, bands: [[-10, 50, CL.good, 0.8], [50, 65.6, CL.warn], [65.6, 90, CL.bad]] },
+  clt:    { names: ['Coolant Temp.'], label: 'Coolant', min: 40, max: 120, dec: 0, bands: [[40, 82.2, CL.cold], [82.2, 98.9, CL.good, 0.8], [98.9, 104.4, CL.warn], [104.4, 120, CL.bad]] },
+  batt:   { names: ['Battery Voltage'], label: 'Battery', min: 10, max: 16, dec: 1, bands: [[10, 12, CL.bad], [12, 12.8, CL.warn], [12.8, 14.8, CL.good, 0.8], [14.8, 15.2, CL.warn], [15.2, 16, CL.bad]] },
 };
 class ClusterPanel extends Panel {
   constructor(spec){ super(spec); this.cv = el('canvas'); this.cv.style.background = CL.bg; this.body.appendChild(this.cv); this.anim = {}; this.key = ''; this.layer = null; this.layerKey = ''; this.buildHead(); }
@@ -2067,22 +2077,20 @@ class ClusterPanel extends Panel {
     const dpr = Math.min(devicePixelRatio || 1, CL_DPR), cv = this.layer || (this.layer = document.createElement('canvas'));
     cv.width = Math.round(L.W * dpr); cv.height = Math.round(L.H * dpr);
     const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // background with a soft vignette
-    const bg = ctx.createRadialGradient(L.cx, L.cy, L.R * 0.2, L.cx, L.cy, Math.max(L.W, L.H) * 0.75); bg.addColorStop(0, '#121315'); bg.addColorStop(1, CL.bg);
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, L.W, L.H);
+    ctx.fillStyle = CL.bg; ctx.fillRect(0, 0, L.W, L.H);
     const V = Settings.vehicle, red = V.redline || 7000, rmax = Math.ceil((red + 1000) / 1000) * 1000;
     this.dialFace(ctx, L.cx, L.cy, L.R, { lo: 0, hi: rmax, major: 1000, minor: 250, mid: 500, fmt: v => String(v / 1000),
-      zones: [[red - 500, red, CL.amber], [red, rmax, CL.bad]], redFrom: red, title: '×1000 r/min', big: true });
+      zones: [[red - 500, red, CL.amber], [red, rmax, CL.bad]], redFrom: red, title: 'rpm ×1000', big: true });
     for (const [key, slot] of this.sides()){ const [x, y] = this.dialPos(L, slot), G = CLUSTER_GAUGES[key], c = this.chan(G.names); if (!c) continue;
-      const g = this.sideSpec(key, c); this.dialFace(ctx, x, y, L.gr, { lo: g.lo, hi: g.hi, major: g.step, minor: g.step / 2, fmt: v => fmtNum(v, 0), zones: g.bands, a0: SIDE_A0, sw: SIDE_SW, title: G.label + (g.U.u && g.U.u.toUpperCase() !== G.label ? '  ' + g.U.u : '') }); }
+      const g = this.sideSpec(key, c); this.dialFace(ctx, x, y, L.gr, { lo: g.lo, hi: g.hi, major: g.step, minor: g.step / 2, fmt: v => fmtNum(v, 0), zones: g.bands, a0: SIDE_A0, sw: SIDE_SW, title: G.label + (L.gr >= 50 && g.U.u && g.U.u.toUpperCase() !== G.label ? '  ' + g.U.u : '') }); }
     // shift-light housings
     const n = 10, lw = Math.min(L.W * (L.W < 600 ? 0.9 : 0.5), 420), gap = 6, d = (lw - gap * (n - 1)) / n, x0 = L.cx - lw / 2;
-    for (let i = 0; i < n; i++){ ctx.fillStyle = '#141416'; ctx.strokeStyle = '#26272a'; ctx.lineWidth = 1; this.rr(ctx, x0 + i * (d + gap), L.ledY, d, L.ledH, 3); ctx.fill(); ctx.stroke(); }
+    for (let i = 0; i < n; i++){ ctx.strokeStyle = CL.line; ctx.lineWidth = 1; ctx.strokeRect(x0 + i * (d + gap) + 0.5, L.ledY + 0.5, d - 1, L.ledH - 1); }
     this.leds = { n, x0, d, gap, y: L.ledY, h: L.ledH };
     // data boxes
     const bw = (L.W - 40) / 3;
     this.boxes = [0, 1, 2].map(i => ({ x: 10 + i * (bw + 10), y: L.y0, w: bw, h: L.stripH }));
-    for (const b of this.boxes){ ctx.fillStyle = '#0f1012'; ctx.strokeStyle = '#26282c'; ctx.lineWidth = 1; this.rr(ctx, b.x + 0.5, b.y + 0.5, b.w, b.h, 6); ctx.fill(); ctx.stroke(); }
+    for (const b of this.boxes){ ctx.strokeStyle = CL.line; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); }
     return cv;
   }
   sideSpec(key, c){
@@ -2092,18 +2100,12 @@ class ClusterPanel extends Panel {
     const sc = Settings.scales[c.name];
     if (sc){ let prev = G.min; bands = [];
       for (const seg of sc){ const a = Math.max(prev, G.min), z = Math.min(seg.max, G.max), col = STATUS_COLORS[seg.c];
-        if (z > a && col) bands.push([f(a), f(z), seg.c === 'good' ? CL.good : seg.c === 'warning' ? CL.warn : seg.c === 'critical' ? CL.bad : CL.cold, seg.c === 'good' ? 0.5 : 1]); prev = seg.max; } }
+        if (z > a && col) bands.push([f(a), f(z), seg.c === 'good' ? CL.good : seg.c === 'warning' ? CL.warn : seg.c === 'critical' ? CL.bad : CL.cold, seg.c === 'good' ? 0.8 : 1]); prev = seg.max; } }
     return { U, lo: Math.min(lo, hi), hi: Math.max(lo, hi), step, bands };
   }
-  rr(ctx, x, y, w, h, r){ ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   dialFace(ctx, cx, cy, r, o){
     const A0 = o.a0 ?? Math.PI * 0.75, SW = o.sw ?? Math.PI * 1.5, ang = v => A0 + SW * (v - o.lo) / (o.hi - o.lo);
-    // bezel: brushed ring, then the face
-    const bz = ctx.createLinearGradient(cx, cy - r, cx, cy + r); bz.addColorStop(0, CL.bez0); bz.addColorStop(0.5, CL.bez1); bz.addColorStop(1, '#45494f');
-    ctx.fillStyle = bz; ctx.beginPath(); ctx.arc(cx, cy, r * 1.06, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#050506'; ctx.beginPath(); ctx.arc(cx, cy, r * 1.015, 0, Math.PI * 2); ctx.fill();
-    const fc = ctx.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r); fc.addColorStop(0, CL.face0); fc.addColorStop(1, CL.face1);
-    ctx.fillStyle = fc; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = CL.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
     // painted zones just inside the ticks
     const zr = r * 0.9, zw = r * (o.big ? 0.045 : 0.06);
     for (const [a, z, col, al] of o.zones || []){ const A = Math.max(o.lo, Math.min(a, z)), Z = Math.min(o.hi, Math.max(a, z)); if (Z <= A) continue;
@@ -2114,48 +2116,34 @@ class ClusterPanel extends Panel {
     const eps = (o.hi - o.lo) * 1e-6, first = Math.ceil((o.lo - eps) / o.minor) * o.minor;
     for (let v = first; v <= o.hi + eps; v += o.minor){
       const isMaj = Math.abs(v / o.major - Math.round(v / o.major)) < 1e-6, isMid = o.mid && Math.abs(v / o.mid - Math.round(v / o.mid)) < 1e-6;
-      const col = o.redFrom !== undefined && v >= o.redFrom - eps ? CL.bad : isMaj ? CL.ink : '#9a978f';
+      const col = o.redFrom !== undefined && v >= o.redFrom - eps ? CL.bad : isMaj ? CL.ink : CL.dim;
       if (isMaj) tick(v, r * (o.big ? 0.13 : 0.16), Math.max(2, r * (o.big ? 0.022 : 0.035)), col);
       else if (isMid) tick(v, r * 0.085, Math.max(1.5, r * 0.013), col);
       else tick(v, r * 0.05, 1, col);
     }
     // numerals
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `600 ${Math.max(9, r * (o.big ? 0.14 : 0.2))}px ${CL_FONT}`;
-    for (let v = Math.ceil((o.lo - eps) / o.major) * o.major; v <= o.hi + eps; v += o.major){
+    ctx.font = `600 ${Math.max(9, r * (o.big ? 0.14 : 0.18))}px ${CL_FONT}`;
+    const every = !o.big && r < 60 && (o.hi - o.lo) / o.major > 6 ? 2 * o.major : o.major;   // small dial: number every second tick
+    for (let v = Math.ceil((o.lo - eps) / every) * every; v <= o.hi + eps; v += every){
       const a = ang(v), rt = r * (o.big ? 0.69 : 0.62);
       ctx.fillStyle = o.redFrom !== undefined && v >= o.redFrom - eps ? CL.bad : CL.ink;
       ctx.fillText(o.fmt(Math.round(v / o.major * 1e6) / 1e6 * o.major), cx + Math.cos(a) * rt, cy + Math.sin(a) * rt);
     }
     // title
-    ctx.font = `600 ${Math.max(8, r * (o.big ? 0.06 : 0.13))}px ${CL_FONT}`; ctx.fillStyle = CL.dim;
+    ctx.font = `${Math.max(8, r * (o.big ? 0.06 : 0.13))}px ${CL_FONT}`; ctx.fillStyle = CL.dim;
     ctx.fillText(o.title, cx, cy + (o.big ? -r * 0.3 : r * 0.3));
-  }
-  ledSprite(col, S){
-    const k = col + '|' + S.d + '|' + S.h + '|' + devicePixelRatio, m = this.sprites || (this.sprites = {}); if (m[k]) return m[k];
-    const dpr = Math.min(devicePixelRatio || 1, CL_DPR), c = document.createElement('canvas'), w = S.d + 24, h = S.h + 24;
-    c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr); const x = c.getContext('2d'); x.scale(dpr, dpr);
-    x.fillStyle = col; x.shadowColor = col; x.shadowBlur = 10; this.rr(x, 13, 13, S.d - 2, S.h - 2, 2); x.fill();
-    return (m[k] = c);
-  }
-  hubSprite(hr){   // needle hub, drawn once per size (a gradient per needle per frame adds up on a phone)
-    const dpr = Math.min(devicePixelRatio || 1, CL_DPR), k = hr.toFixed(2) + '|' + dpr, m = this.hubs || (this.hubs = {}); if (m[k]) return m[k];
-    const c = document.createElement('canvas'), s = 2 * hr + 2; c.width = Math.ceil(s * dpr); c.height = Math.ceil(s * dpr);
-    const x = c.getContext('2d'); x.scale(c.width / s, c.height / s); const o = hr + 1;
-    const hg = x.createRadialGradient(o - hr * 0.3, o - hr * 0.3, hr * 0.1, o, o, hr); hg.addColorStop(0, '#4a4d52'); hg.addColorStop(1, '#111214');
-    x.fillStyle = hg; x.beginPath(); x.arc(o, o, hr, 0, Math.PI * 2); x.fill(); x.strokeStyle = '#000'; x.lineWidth = 1; x.stroke();
-    return (m[k] = c);
   }
   needle(ctx, cx, cy, r, a, len){
     const tip = r * len, tail = r * 0.16, w = Math.max(2.5, r * 0.035), c = Math.cos(a), s = Math.sin(a), px = -s, py = c;
-    const poly = off => { ctx.beginPath(); ctx.moveTo(cx + off + c * tip, cy + off + s * tip); ctx.lineTo(cx + off - c * tail + px * w, cy + off - s * tail + py * w); ctx.lineTo(cx + off - c * tail - px * w, cy + off - s * tail - py * w); ctx.closePath(); };
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; poly(r * 0.02); ctx.fill();
-    ctx.fillStyle = CL.needle; poly(0); ctx.fill();
-    const hr = Math.max(4, r * 0.085), hub = this.hubSprite(hr); ctx.drawImage(hub, cx - hr - 1, cy - hr - 1, 2 * hr + 2, 2 * hr + 2);
+    ctx.beginPath(); ctx.moveTo(cx + c * tip, cy + s * tip); ctx.lineTo(cx - c * tail + px * w, cy - s * tail + py * w); ctx.lineTo(cx - c * tail - px * w, cy - s * tail - py * w); ctx.closePath();
+    ctx.strokeStyle = CL.bg; ctx.lineWidth = Math.max(2, r * 0.02); ctx.stroke();   // black edge keeps it apart from the red and amber zones
+    ctx.fillStyle = CL.needle; ctx.fill();
+    ctx.fillStyle = CL.bg; ctx.strokeStyle = CL.ink; ctx.lineWidth = Math.max(1, r * 0.012); ctx.beginPath(); ctx.arc(cx, cy, Math.max(3.5, r * 0.06), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
   lcd(ctx, x, y, w, h, txt, col, sz){
-    ctx.fillStyle = CL.lcd; ctx.strokeStyle = CL.lcdLine; ctx.lineWidth = 1; this.rr(ctx, x - w / 2, y - h / 2, w, h, Math.min(6, h * 0.15)); ctx.fill(); ctx.stroke();
-    ctx.font = `700 ${sz || h * 0.72}px ${CL_FONT}`; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + h * 0.04);
+    ctx.fillStyle = CL.bg; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.font = `600 ${sz || h * 0.72}px ${CL_FONT}`; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + h * 0.04);
   }
   // Screen regions that change independently. Only regions whose shown values changed are repainted (background restored
   // from the static layer first), so a needle settling or a digit ticking costs a small patch, not the whole screen.
@@ -2187,21 +2175,21 @@ class ClusterPanel extends Panel {
     const spTxt = isFinite(sp) ? String(Math.round(sp)) : '—', rpmTxt = isFinite(rpm) ? (Math.round(rpm / 10) * 10).toLocaleString() : '';
     const ta = isFinite(rpm) ? Math.round((A0 + SW * Math.max(0, Math.min(1.02, rpm / rmax))) * 2000) / 2000 : NaN;   // quantised: the repaint key and the drawing agree
     items.push(['tach', `${gTxt}|${spTxt}|${rpmTxt}|${rpm >= red}|${ta}`, () => {
-      ctx.font = `600 ${Math.max(8, R * 0.05)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('GEAR', L.cx - R * 0.2, L.cy + R * 0.2);
-      this.lcd(ctx, L.cx - R * 0.2, L.cy + R * 0.42, R * 0.3, R * 0.3, gTxt, CL.amber, R * 0.25);
-      ctx.font = `600 ${Math.max(8, R * 0.05)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(spU ? spU.u.toUpperCase() : 'SPEED', L.cx + R * 0.2, L.cy + R * 0.2);
+      ctx.font = `${Math.max(8, R * 0.05)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Gear', L.cx - R * 0.2, L.cy + R * 0.2);
+      this.lcd(ctx, L.cx - R * 0.2, L.cy + R * 0.42, R * 0.3, R * 0.3, gTxt, CL.ink, R * 0.25);
+      ctx.font = `${Math.max(8, R * 0.05)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(spU ? spU.u : 'Speed', L.cx + R * 0.2, L.cy + R * 0.2);
       this.lcd(ctx, L.cx + R * 0.2, L.cy + R * 0.42, R * 0.3, R * 0.3, spTxt, CL.ink, R * 0.2);
       ctx.font = `600 ${R * 0.11}px ${CL_FONT}`; ctx.fillStyle = rpm >= red ? CL.bad : CL.ink; ctx.textAlign = 'center'; ctx.fillText(rpmTxt, L.cx, L.cy + R * 0.76);
-      ctx.font = `600 ${Math.max(8, R * 0.045)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.fillText('RPM', L.cx, L.cy + R * 0.86);
+      ctx.font = `${Math.max(8, R * 0.045)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.fillText('rpm', L.cx, L.cy + R * 0.86);
       if (isFinite(ta)) this.needle(ctx, L.cx, L.cy, R, ta, 0.93);
     }]);
     // side dials
     for (const [gk, slot] of this.sides()){ const [x, y] = this.dialPos(L, slot), G = CLUSTER_GAUGES[gk], c = this.chan(G.names); if (!c) continue;
       const g = this.sideSpec(gk, c), raw = this.raw(c);
       const v = this.ease('g_' + gk, g.U.f(raw), 0.35), fr = isFinite(v) ? Math.round(Math.max(-0.02, Math.min(1.02, (v - g.lo) / (g.hi - g.lo))) * 2000) / 2000 : NaN;
-      const band = g.bands.find(b => v >= Math.min(b[0], b[1]) && v <= Math.max(b[0], b[1])), col = band && band[2] !== CL.good ? band[2] : CL.amber;
+      const band = g.bands.find(b => v >= Math.min(b[0], b[1]) && v <= Math.max(b[0], b[1])), col = band && band[2] !== CL.good ? band[2] : CL.ink;
       const txt = isFinite(v) ? fmtNum(v, G.dec ?? 0, c.kind) : '—';
       items.push(['g_' + gk, `${txt}|${col}|${fr}`, () => {
         this.lcd(ctx, x, y + L.gr * 0.63, L.gr * 0.62, L.gr * 0.26, txt, col);
@@ -2213,13 +2201,13 @@ class ClusterPanel extends Panel {
       const on = flash ? Math.floor(performance.now() / 90) % 2 === 0 : true; if (flash) this.moving = true;
       items.push(['leds', flash ? 'F' + on : 'L' + Math.max(0, Math.min(S.n, lit)), () => {
         for (let i = 0; i < S.n; i++){ const lightOn = flash ? on : i < lit; if (!lightOn) continue;
-          const col = flash ? CL.bad : i < 4 ? '#36d15a' : i < 7 ? CL.amber : CL.bad;
-          ctx.drawImage(this.ledSprite(col, S), S.x0 + i * (S.d + S.gap) - 12, S.y - 12, S.d + 24, S.h + 24); }
+          const col = flash ? CL.bad : i < 4 ? CL.good : i < 7 ? CL.amber : CL.bad;
+          ctx.fillStyle = col; ctx.fillRect(S.x0 + i * (S.d + S.gap), S.y, S.d, S.h); }
       }]); }
     // data boxes
     const B = this.boxes || [];
     if (B.length === 3){
-      const spec = [['ACCEL', chanOf('Accel'), { min: -1, max: 1, centre: true }], ['TORQUE', chanOf('Torque (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 540, peak: true }], ['POWER', chanOf('Power (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 300, peak: true }]];
+      const spec = [['Acceleration', chanOf('Accel'), { min: -1, max: 1, centre: true }], ['Torque (est.)', chanOf('Torque (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 540, peak: true }], ['Power (est.)', chanOf('Power (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 300, peak: true }]];
       spec.forEach(([label, c, o], i) => {
         const U = c ? unitFor(c) : null, v = c ? this.ease('b_' + label, U.f(this.raw(c)), 0.3) : NaN, pk = c && o.peak ? U.f(this.peak(c, 15)) : NaN;
         const k = c ? `${isFinite(v) ? fmtNum(v, o.centre ? 2 : 0, c.kind) : '-'}|${isFinite(pk) ? Math.round(pk) : ''}|${this.segs(v, o)}` : 'none';
@@ -2249,23 +2237,23 @@ class ClusterPanel extends Panel {
   }
   dataBox(ctx, b, label, c, o, v, pk){
     const pad = Math.max(10, b.h * 0.16);
-    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.font = `600 ${Math.max(9, b.h * 0.15)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.fillText(label, b.x + pad, b.y + pad + b.h * 0.08);
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.font = `${Math.max(9, b.h * 0.15)}px ${CL_FONT}`; ctx.fillStyle = CL.dim; ctx.fillText(label, b.x + pad, b.y + pad + b.h * 0.08);
     if (!c) return;
     const U = unitFor(c);
-    if (o.peak){ const p = pk; if (isFinite(p)){ const txt = 'PK ' + fmtNum(p, 0, c.kind), lw = ctx.measureText(label).width, pw = ctx.measureText(txt).width;
-      ctx.textAlign = 'right'; ctx.fillStyle = CL.amber;
+    if (o.peak){ const p = pk; if (isFinite(p)){ const txt = 'Peak ' + fmtNum(p, 0, c.kind), lw = ctx.measureText(label).width, pw = ctx.measureText(txt).width;
+      ctx.textAlign = 'right';
       if (lw + pw + 10 < b.w - 2 * pad) ctx.fillText(txt, b.x + b.w - pad, b.y + pad + b.h * 0.08);
       else { ctx.font = `600 ${Math.max(9, b.h * 0.12)}px ${CL_FONT}`; ctx.textBaseline = 'bottom'; ctx.fillText(txt, b.x + b.w - pad, b.y + b.h - 3); ctx.textBaseline = 'alphabetic'; } } }
     // value, right-aligned like a race dash
-    ctx.textAlign = 'right'; ctx.font = `600 ${b.h * 0.15}px ${CL_FONT}`; ctx.fillStyle = CL.dim; const uw = ctx.measureText(U.u).width;
+    ctx.textAlign = 'right'; ctx.font = `${b.h * 0.15}px ${CL_FONT}`; ctx.fillStyle = CL.dim; const uw = ctx.measureText(U.u).width;
     ctx.fillText(U.u, b.x + b.w - pad, b.y + b.h * 0.66);
     ctx.font = `600 ${b.h * 0.42}px ${CL_FONT}`; ctx.fillStyle = CL.ink;
     ctx.fillText(isFinite(v) ? fmtNum(v, o.centre ? 2 : 0, c.kind) : '—', b.x + b.w - pad - uw - 6, b.y + b.h * 0.66);
     // segmented bar
     const n = 24, gx = 2, bx = b.x + pad, bw = b.w - 2 * pad, sw = (bw - gx * (n - 1)) / n, by = b.y + b.h * 0.76, bh = Math.max(4, b.h * 0.1);
     const segs = this.segs(v, o), fz = o.centre ? Math.max(0, Math.min(1, (0 - o.min) / (o.max - o.min))) : 0, fv = isFinite(v) ? Math.max(0, Math.min(1, (v - o.min) / (o.max - o.min))) : fz;
-    for (let i = 0; i < n; i++){ const a = i / n, on = segs[i] === '1';
-      ctx.fillStyle = on ? (o.centre ? (fv >= fz ? CL.good : CL.amber) : (a > 0.8 ? CL.bad : a > 0.6 ? CL.amber : CL.good)) : '#1b1c1f';
+    for (let i = 0; i < n; i++){ const on = segs[i] === '1';
+      ctx.fillStyle = on ? (o.centre ? (fv >= fz ? CL.plus : CL.minus) : CL.ink) : CL.off;
       ctx.fillRect(bx + i * (sw + gx), by, sw, bh); }
   }
 }
@@ -2465,8 +2453,8 @@ async function writeTable(t, z, why){
     disarm('read-back mismatch');
     t.blob = back; t.p = p; t.ecu = Float32Array.from(p.z);
     const msg = mism >= 0 ? `cell ${Math.floor(mism / t.p.cols) + 1},${mism % t.p.cols + 1}: wrote ${zf[mism]}, ECU has ${p.z[mism]}` : 'axes changed';
-    logAct(`VERIFY FAILED on "${t.name}" (${msg}). Writes disarmed.`, 'e');
-    throw new Error('Read-back verify failed — ' + msg + '. Writes disarmed.');
+    logAct(`Verification failed for "${t.name}" (${msg}). Writes locked.`, 'e');
+    throw new Error('Verification failed: ' + msg + '. Writes locked.');
   }
   t.blob = back; t.p = p; t.ecu = Float32Array.from(p.z); t.ramDirty = true;
   logAct(`Wrote "${t.name}" to ECU RAM and verified${why ? ' (' + why + ')' : ''}.`, 'o');
@@ -2476,13 +2464,13 @@ async function burnTables(list){
   const s = App.session; if (!s) throw new Error('not connected');
   TX.burning = true;
   try {
-    for (const t of list){ await s.storeTable(t.id); t.ramDirty = false; logAct(`Burned "${t.name}" to flash (StoreInNVM).`, 'o'); }
+    for (const t of list){ await s.storeTable(t.id); t.ramDirty = false; logAct(`Saved "${t.name}" to flash (StoreInNVM).`, 'o'); }
   } finally { TX.burning = false; }
-  for (const t of list){ try { const back = await s.getTable(t.id); const p = parseBlob(back); if (!p.z.every((v, i) => v === t.ecu[i])) logAct(`After burn, "${t.name}" reads back different values!`, 'e'); } catch(e){} }
+  for (const t of list){ try { const back = await s.getTable(t.id); const p = parseBlob(back); if (!p.z.every((v, i) => v === t.ecu[i])) logAct(`After saving to flash, "${t.name}" reads back different values.`, 'e'); } catch(e){} }
   UI.refreshBurn();
 }
-function arm(){ TX.armed = true; UI.refreshArm(); logAct('Writes ARMED.', 'w'); }
-function disarm(reason){ if (!TX.armed) return; TX.armed = false; TX.burning = false; UI.refreshArm(); logAct('Writes disarmed' + (reason ? ' (' + reason + ')' : '') + '.', 'w'); if (AT.running && AT.mode === 'live' && AT.writing) AT.writing = false; }
+function arm(){ TX.armed = true; UI.refreshArm(); logAct('Writes unlocked.', 'w'); }
+function disarm(reason){ if (!TX.armed) return; TX.armed = false; TX.burning = false; UI.refreshArm(); logAct('Writes locked' + (reason ? ' (' + reason + ')' : '') + '.', 'w'); if (AT.running && AT.mode === 'live' && AT.writing) AT.writing = false; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    VE autotune engine (shared by Live and From-log modes) + ignition proposals
@@ -2748,7 +2736,7 @@ const AT = {
     if (TX.armed && dirty) return toast('The VE table has unwritten edits. Write or revert them before live autotune.', true);
     this.tuner = new VeTuner(ve, this.S); this._lastWrite = 0;
     this.running = true; this.writing = TX.armed && !!ve.blob; this.lastBatchT = performance.now(); this.safetyLatched = false;
-    logAct(`Autotune started (${this.writing ? 'writing to ECU RAM each batch' : 'building a proposal — writes locked'}).`, 'o');
+    logAct(`Autotune started (${this.writing ? 'writing to ECU RAM each batch' : 'building a proposal, writes locked'}).`, 'o');
     UI.refreshAT();
   },
   stop(why){
@@ -2795,7 +2783,7 @@ const AT = {
       } catch(e){ toast('Autotune write failed: ' + e.message, true); this.stop('write failed'); }
       finally { this.busy = false; }
     } else {
-      if (this.writing && !TX.armed){ this.writing = false; logAct('Writes disarmed — autotune continues as a proposal.', 'w'); }
+      if (this.writing && !TX.armed){ this.writing = false; logAct('Writes locked. Autotune continues as a proposal.', 'w'); }
       const pr = this.tuner.proposal(); if (pr.n){ ve.proposal = pr.z; ve.propSrc = 'VE autotune'; }
     }
     UI.refreshAT(); UI.renderGrid();
@@ -2804,15 +2792,15 @@ const AT = {
     if (this.safetyLatched) return;
     this.safetyLatched = true;
     const wasRunning = this.running;
-    if (this.running) this.stop('SAFETY: lean under boost');
+    if (this.running) this.stop('Safety: lean under boost');
     disarm('lean under boost');
-    logAct(`SAFETY STOP: AFR ${afr.toFixed(2)} vs target ${tgt.toFixed(2)} at ${map.toFixed(0)} kPa for more than ${this.S.leanTime}s.`, 'e');
-    UI.alarm('LEAN UNDER BOOST', `AFR ${afr.toFixed(1)} vs target ${tgt.toFixed(1)} at ${map.toFixed(0)} kPa. ${wasRunning ? 'Autotune stopped. ' : ''}Writes disarmed. Lift off and check fuelling before continuing.`);
+    logAct(`Safety stop: AFR ${afr.toFixed(2)} vs target ${tgt.toFixed(2)} at ${map.toFixed(0)} kPa for more than ${this.S.leanTime}s.`, 'e');
+    UI.alarm('Lean under boost', `AFR ${afr.toFixed(1)} vs target ${tgt.toFixed(1)} at ${map.toFixed(0)} kPa. ${wasRunning ? 'Autotune stopped. ' : ''}Writes locked. Lift off the throttle and check fueling before continuing.`);
   },
   // From-log mode: run a recorded ME442 Dash CSV through the same filters and propose a table.
   runLog(text, name){
     const ve = roleTable('ve');
-    if (!ve || !ve.p) return toast('Pick the VE table and read it (or load a .mecal) first.', true);
+    if (!ve || !ve.p) return toast('Pick the VE table and read it or load a .mecal first.', true);
     const lines = text.split(/\r?\n/).filter(l => l && !l.startsWith('#'));
     if (lines.length < 2) return toast('That CSV has no data rows.', true);
     // ME442 Dash v1/v2: "Time (s),Name [id],…". Columns without [id] (v2 calculated channels) are ignored;
@@ -2840,7 +2828,7 @@ const AT = {
     }
     const pr = tn.proposal();
     this.tuner = tn; this.logInfo = { name, rows: lines.length - 1 };
-    if (!pr.n){ toast(`No usable steady-state samples in ${name}. See the rejection counts.`, true); UI.refreshAT(); return; }
+    if (!pr.n){ toast(`No usable steady-state samples in ${name}. See the skipped counts.`, true); UI.refreshAT(); return; }
     ve.proposal = pr.z; ve.propSrc = 'log: ' + name;
     logAct(`Log "${name}": ${tn.stats.used} of ${tn.stats.samples} samples used, ${pr.n} cells proposed.`, 'o');
     UI.select(ve.id, 'proposal'); UI.refreshAT();
@@ -2888,9 +2876,9 @@ const fmtAxis = v => Math.abs(v - Math.round(v)) < 1e-4 ? String(Math.round(v)) 
 const RAMP = ['#2c6fbb', '#2a9d8f', '#58b368', '#e9c46a', '#f08a3c', '#d9453c'];
 function lerpHex(a, b, t){ const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16); return '#' + [16, 8, 0].map(s => Math.round(((pa >> s) & 255) + (((pb >> s) & 255) - ((pa >> s) & 255)) * t).toString(16).padStart(2, '0')).join(''); }
 function rampColor(u){ u = Math.max(0, Math.min(1, u)) * (RAMP.length - 1); const i = Math.min(RAMP.length - 2, Math.floor(u)); return lerpHex(RAMP[i], RAMP[i + 1], u - i); }
-function divColor(u){ u = Math.max(-1, Math.min(1, u)); return u < 0 ? lerpHex('#3a3e45', '#3b82f6', -u) : lerpHex('#3a3e45', '#f97316', u); }
-function seqColor(u){ return lerpHex('#1e2024', '#338ced', Math.max(0, Math.min(1, u))); }
-function isDarkHex(hex){ const p = parseInt(hex.slice(1), 16); return (0.299 * ((p >> 16) & 255) + 0.587 * ((p >> 8) & 255) + 0.114 * (p & 255)) < 120; }
+function divColor(u){ u = Math.max(-1, Math.min(1, u)); return u < 0 ? lerpHex('#3a3a3a', '#4a9fe0', -u) : lerpHex('#3a3a3a', '#e8613c', u); }
+function seqColor(u){ return lerpHex('#1f1f1f', '#4a9fe0', Math.max(0, Math.min(1, u))); }
+function isDarkHex(hex){ const p = parseInt(hex.slice(1), 16); return lum([(p >> 16) & 255, (p >> 8) & 255, p & 255]) <= 0.179; }
 const tablePanels = () => App.panels.filter(p => p instanceof TablePanel);
 const tunePanels = () => App.panels.filter(p => p instanceof TunePanel);
 
@@ -2916,7 +2904,7 @@ async function saveBackupFile(t, allowDownload){
   if (dir){ try { const sub = await dir.getDirectoryHandle('Backups', { create: true }), fh = await sub.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(blob); await w.close();
     t.backupFile = true; logAct(`Backed up "${t.name}" → ${dir.name}/Backups/${name}`, 'o'); return; } catch(e){} }
   if (allowDownload){ download(blob, name); t.backupFile = true; logAct(`Backed up "${t.name}" (downloaded ${name}).`, 'o'); }
-  else logAct(`Backed up "${t.name}" in the browser${t.backupStored ? '' : ' (failed)'}; a file copy is saved when you arm writes.`, '');
+  else logAct(`Backed up "${t.name}" in the browser${t.backupStored ? '' : ' (failed)'}; a file copy is saved when you unlock writes.`, '');
 }
 
 // UI hooks the tuning engine calls.
@@ -2938,11 +2926,11 @@ const UI = {
 };
 function refreshArmUi(){
   const b = $('btnArm'); if (!b) return;
-  b.classList.toggle('armed', TX.armed); b.textContent = TX.armed ? '⚠ WRITES ARMED' : '🔒 Writes locked';
+  b.classList.toggle('armed', TX.armed); b.textContent = TX.armed ? 'Writes unlocked' : 'Writes locked';
   const n = [...Tables.values()].filter(t => t.ramDirty).length, bb = $('btnBurn');
-  bb.classList.toggle('hidden', !n); bb.textContent = `Burn to flash (${n})`; bb.disabled = !(TX.armed && n && App.session);
+  bb.classList.toggle('hidden', !n); bb.textContent = `Save to flash (${n})`; bb.disabled = !(TX.armed && n && App.session);
   $('hudArm').classList.toggle('hidden', !TX.armed);
-  $('hudAT').classList.toggle('hidden', !AT.running); $('hudAT').textContent = AT.running ? (AT.writing ? 'AUTOTUNE ✎' : 'AUTOTUNE') : '';
+  $('hudAT').classList.toggle('hidden', !AT.running); $('hudAT').textContent = AT.running ? (AT.writing ? 'Autotune writing' : 'Autotune') : '';
 }
 
 // Called when the ECU identifies itself: built-in v62 definitions, saved roles, then read the main tables.
@@ -2983,7 +2971,7 @@ async function doWriteTable(t){
   if (!t) return;
   let n = 0, mx = 0; for (let k = 0; k < t.edit.length; k++){ const d = t.edit[k] - t.ecu[k]; if (d){ n++; mx = Math.max(mx, Math.abs(d)); } }
   const bad = checkBounds(t, t.edit); if (bad) return toast('Refused: ' + bad, true);
-  const k = await tmodal('Write to ECU RAM?', `${n} cells in "${t.name}" will change (largest change ${tFmt(mx, 2)}). The ECU uses the new values immediately; they are lost at power-off unless you burn them. The table is read back and compared after writing.`,
+  const k = await tmodal('Write to ECU RAM?', `${n} cells in "${t.name}" will change (largest change ${tFmt(mx, 2)}). The ECU uses the new values immediately. They are lost at power-off unless you save them to flash. The table is read back and compared after writing.`,
     [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: `Write ${n} cells`, cls: 'primary' }]);
   if (k !== 'yes') return;
   try { await writeTable(t, t.edit, `${n} cells, manual`); toast('Written and verified.'); } catch(e){ toast(e.message, true); }
@@ -2992,7 +2980,7 @@ async function doWriteTable(t){
 async function doRestoreTable(t){
   if (!t || !t.backup) return;
   const armed = TX.armed && t.blob && App.session;
-  const k = await tmodal('Restore backup?', `Put the values backed up at ${new Date(t.backup.t).toLocaleString()} back into "${t.name}"${armed ? ' and write them to ECU RAM (then verify)' : ' (editor only — writes are locked)'}.`,
+  const k = await tmodal('Restore backup?', `Put the values backed up at ${new Date(t.backup.t).toLocaleString()} back into "${t.name}"${armed ? ' and write them to ECU RAM (then verify)' : ' (editor only, writes are locked)'}.`,
     [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: armed ? 'Restore and write' : 'Restore in editor', cls: armed ? 'danger' : 'primary' }]);
   if (k !== 'yes') return;
   t.undo.push(Float32Array.from(t.edit)); t.edit = Float32Array.from(t.backup.z);
@@ -3003,10 +2991,10 @@ async function doArm(){
   if (TX.armed){ disarm('by user'); return; }
   if (!App.session || App.session.kind === 'replay') return toast('Connect to the ECU first.', true);
   const body = el('div');
-  body.appendChild(el('p', null, 'Arming lets the app send SetTable to the ECU. Every written table is read back and compared; any mismatch disarms immediately. Each table is backed up when first read, and a table cannot be written before it has a backup.'));
-  body.appendChild(el('p', null, 'Changes go to ECU RAM only. Nothing is stored permanently unless you press Burn to flash.'));
-  const lab = el('label'), cb = el('input'); cb.type = 'checkbox'; lab.append(cb, el('span', null, 'I understand that written values change how the engine runs right away.')); body.appendChild(lab);
-  const p = tmodal('Arm writes?', body, [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: 'Arm writes', cls: 'danger', disabled: true }]);
+  body.appendChild(el('p', null, 'Unlocking lets the app send SetTable to the ECU. Each written table is read back and compared. A mismatch locks writes again. Each table is backed up when first read, and cannot be written without a backup.'));
+  body.appendChild(el('p', null, 'Changes go to ECU RAM only. They are permanent only after you press Save to flash.'));
+  const lab = el('label'), cb = el('input'); cb.type = 'checkbox'; lab.append(cb, el('span', null, 'I understand that written values change how the engine runs immediately.')); body.appendChild(lab);
+  const p = tmodal('Unlock writes?', body, [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: 'Unlock writes', cls: 'danger', disabled: true }]);
   const btn = document.querySelector('.tmodal button[data-k=yes]'); cb.onchange = () => { btn.disabled = !cb.checked; };
   if (await p !== 'yes') return;
   for (const t of Tables.values()) if (t.backup && !t.backupFile) await saveBackupFile(t, true);
@@ -3014,13 +3002,13 @@ async function doArm(){
 }
 async function doBurn(){
   const list = [...Tables.values()].filter(t => t.ramDirty); if (!list.length) return;
-  const body = el('div'); body.appendChild(el('p', null, 'Store these tables in the ECU\'s flash memory (StoreInNVM). After this they survive power-off. Make sure the engine runs well on the current values first.'));
+  const body = el('div'); body.appendChild(el('p', null, 'Store these tables in the ECU\'s flash memory (StoreInNVM). After this they survive power-off. Check that the engine runs correctly on the current values first.'));
   const ul = el('ul'); for (const t of list) ul.appendChild(el('li', null, t.name)); body.appendChild(ul);
-  const lab = el('label'), cb = el('input'); cb.type = 'checkbox'; lab.append(cb, el('span', null, 'Burn these tables now.')); body.appendChild(lab);
-  const p = tmodal('Burn to flash?', body, [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: `Burn ${list.length} table${list.length > 1 ? 's' : ''}`, cls: 'danger', disabled: true }]);
+  const lab = el('label'), cb = el('input'); cb.type = 'checkbox'; lab.append(cb, el('span', null, 'Save these tables now.')); body.appendChild(lab);
+  const p = tmodal('Save to flash?', body, [{ key: 'no', label: 'Cancel' }, { key: 'yes', label: `Save ${list.length} table${list.length > 1 ? 's' : ''}`, cls: 'danger', disabled: true }]);
   const btn = document.querySelector('.tmodal button[data-k=yes]'); cb.onchange = () => { btn.disabled = !cb.checked; };
   if (await p !== 'yes') return;
-  try { await burnTables(list); toast('Burned to flash.'); } catch(e){ toast('Burn failed: ' + e.message, true); logAct('Burn failed: ' + e.message, 'e'); }
+  try { await burnTables(list); toast('Saved to flash.'); } catch(e){ toast('Saving to flash failed: ' + e.message, true); logAct('Saving to flash failed: ' + e.message, 'e'); }
 }
 async function doScan(){
   if (!App.session) return toast('Connect first.', true);
@@ -3083,11 +3071,11 @@ class TablePanel extends Panel {
     const vs = el('select'); vs.title = 'What the cells show';
     for (const [v, l] of [['values', 'Values'], ['proposal', 'Proposal'], ['diff', 'Diff vs backup'], ['coverage', 'Coverage'], ['pending', 'Pending %']]){ const o = el('option', null, l); o.value = v; if (v === s.view) o.selected = true; vs.appendChild(o); }
     vs.onchange = () => this.setView(vs.value);
-    const ed = el('button', 'ghost' + (s.edit ? ' sel' : ''), '✎ Edit'); ed.title = 'Show editing tools'; ed.onclick = () => { s.edit = !s.edit; viewChanged(); this.buildHead(); };
+    const ed = el('button', 'ghost' + (s.edit ? ' sel' : ''), 'Edit'); ed.title = 'Show the editing tools'; ed.onclick = () => { s.edit = !s.edit; viewChanged(); this.buildHead(); };
     this.headCommon([read, vs, ed]); this.readBtn = read; this.viewSel = vs;
     const ttl = this.head.querySelector('.ttl');
     ttl.textContent = s.title || (t ? t.name : ({ ve: 'VE table', ign: 'Ignition table', afr: 'AFR target table' }[s.role] || 'Table'));
-    if (t){ const tag = el('span', 'role ' + (t.role || ''), t.role ? ROLE_LABEL[t.role] : 'ID ' + t.id); tag.title = `${t.name} · ID ${t.id}${t.ramDirty ? ' · written to RAM, not burned' : ''}`; ttl.after(tag); if (t.ramDirty) tag.after(el('span', 'badge warn', 'RAM'));}
+    if (t){ const tag = el('span', 'role ' + (t.role || ''), t.role ? ROLE_LABEL[t.role] : 'ID ' + t.id); tag.title = `${t.name} · ID ${t.id}${t.ramDirty ? ' · written to RAM, not saved to flash' : ''}`; ttl.after(tag); if (t.ramDirty) tag.after(el('span', 'badge warn', 'RAM'));}
     this.tools = null;
     if (s.edit){
       const bar = el('div', 'tgtools'), B = (txt, title, fn, cls) => { const b = el('button', cls || '', txt); b.title = title; b.onclick = fn; bar.appendChild(b); return b; };
@@ -3133,7 +3121,7 @@ class TablePanel extends Panel {
     this.box.classList.toggle('hidden', !has); this.msg.classList.toggle('hidden', has);
     if (!has){
       this.legend.textContent = '';
-      this.msg.textContent = !t ? (App.session ? 'Waiting for table definitions…' : 'Connect to the ECU to load this table.') : `${t.name} — not read yet. ${App.session ? 'Press Read.' : 'Connect first.'}`;
+      this.msg.textContent = !t ? (App.session ? 'Waiting for table definitions…' : 'Connect to the ECU to load this table.') : `${t.name} — not read. ${App.session ? 'Press Read.' : 'Connect first.'}`;
       return;
     }
     const p = t.p, R = p.rows, C = p.cols;
@@ -3174,7 +3162,7 @@ class TablePanel extends Panel {
       const tn = AT.tuner && AT.tuner.t === t ? AT.tuner : null, pc = tn ? tn.pendingPct() : null; let m = 0;
       if (pc) for (const x of pc) if (!isNaN(x)) m = Math.max(m, Math.abs(x));
       txt = k => pc && !isNaN(pc[k]) ? (pc[k] > 0 ? '+' : '') + pc[k].toFixed(1) : '';
-      colorOf = k => pc && !isNaN(pc[k]) ? divColor(m ? pc[k] / m : 0) : '#1e2024';
+      colorOf = k => pc && !isNaN(pc[k]) ? divColor(m ? pc[k] / m : 0) : '#1f1f1f';
       legend = [tn ? 'Correction waiting in the current batch (+ = needs more fuel)' : 'Pending corrections appear once autotune runs', m ? '−' + m.toFixed(1) + '%' : '0', m ? '+' + m.toFixed(1) + '%' : '0', 'div'];
     }
     for (let k = 0; k < N; k++){
@@ -3187,7 +3175,7 @@ class TablePanel extends Panel {
       td.classList.toggle('prop', !!(v === 'proposal' && t.proposal && Math.abs(t.proposal[k] - t.edit[k]) > 1e-4));
       td.title = v === 'proposal' && t.proposal ? `${tFmt(t.edit[k], dec)} → ${tFmt(t.proposal[k], dec)}` : (t.ecu ? `ECU ${tFmt(t.ecu[k], dec)}${t.backup ? ` · backup ${tFmt(t.backup.z[k], dec)}` : ''}` : '');
     }
-    const [text, lo, hi, kind] = legend, g = kind === 'div' ? 'linear-gradient(90deg,#3b82f6,#3a3e45,#f97316)' : kind === 'seq' ? 'linear-gradient(90deg,#1e2024,#338ced)' : 'linear-gradient(90deg,' + RAMP.join(',') + ')';
+    const [text, lo, hi, kind] = legend, g = kind === 'div' ? 'linear-gradient(90deg,#4a9fe0,#3a3a3a,#e8613c)' : kind === 'seq' ? 'linear-gradient(90deg,#1f1f1f,#4a9fe0)' : 'linear-gradient(90deg,' + RAMP.join(',') + ')';
     if (!this.lg){ this.legend.textContent = ''; this.lg = { name: el('span', 'tname'), lo: el('span', 'num'), ramp: el('span', 'ramp'), hi: el('span', 'num'), text: el('span', 'ltext'), cur: el('span', 'cur') }; this.legend.append(this.lg.name, this.lg.lo, this.lg.ramp, this.lg.hi, this.lg.text, el('span', 'spacer'), this.lg.cur); }
     if (this.lg.name.textContent !== t.name) this.lg.name.textContent = t.name;
     this.lg.lo.textContent = lo; this.lg.hi.textContent = hi; this.lg.text.textContent = text; this.lg.ramp.style.background = g;
@@ -3219,7 +3207,7 @@ class TablePanel extends Panel {
     for (let i = i0; i <= i1; i++){ const p = st.phys(i), q = pos(xc.buf[p], yc.buf[p]); if (!isFinite(q[0]) || !isFinite(q[1])) continue;
       if (prev){ ctx.strokeStyle = `rgba(255,255,255,${0.15 + 0.75 * (i - i0) / Math.max(1, i1 - i0)})`; ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); } prev = q; }
     if (!prev) return;
-    ctx.beginPath(); ctx.arc(prev[0], prev[1], 7, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#0d0e10'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(prev[0], prev[1], 7, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.stroke();
     ctx.beginPath(); ctx.arc(prev[0], prev[1], 2.5, 0, Math.PI * 2); ctx.fillStyle = '#e24d8b'; ctx.fill();
     const p = st.phys(i1), xv = xc.buf[p], yv = yc.buf[p], k = this.lg && this.lg.cur;
     if (k){ const s = `${xc.name} ${fmtNum(xv, 0)} · ${yc.name} ${fmtNum(yv, 0)}${App.cursorT !== null && tc !== null ? ' (cursor)' : ''}`; if (k.textContent !== s) k.textContent = s; }
@@ -3253,7 +3241,7 @@ class TablePanel extends Panel {
     t.undo.push(Float32Array.from(t.edit)); t.redo = []; let n = 0;
     for (const k of ks) if (t.edit[k] !== t.proposal[k]){ if (t.role === 'ign' && t.proposal[k] > t.edit[k]) continue; t.edit[k] = t.proposal[k]; n++; }   // ignition: retard only
     if (all) t.proposal = null;
-    logAct(`Accepted ${n} proposed cells into "${t.name}" (editor only — not written yet).`);
+    logAct(`Accepted ${n} proposed cells into "${t.name}" (editor only, not written).`);
     this.setView('values'); UI.refreshButtons();
   }
   refreshButtons(){
@@ -3262,7 +3250,7 @@ class TablePanel extends Panel {
     if (this.readBtn) this.readBtn.disabled = !(t && conn);
     if (!this.tools) return;
     this.bWrite.disabled = !(t && TX.armed && t.blob && t.backup && dirty && conn);
-    this.bWrite.title = !TX.armed ? 'Arm writes first (toolbar)' : !t?.blob ? 'Read this table from the ECU first' : !dirty ? 'No edits to write' : 'Write edited values to ECU RAM, then read back and verify';
+    this.bWrite.title = !TX.armed ? 'Unlock writes first (toolbar)' : !t?.blob ? 'Read this table from the ECU first' : !dirty ? 'No edits to write' : 'Write edited values to ECU RAM, then read back and verify';
     this.bRevert.disabled = !dirty; this.bRestore.disabled = !(t && t.backup);
     for (const b of [this.bAccS, this.bAccA, this.bDisc]){ b.disabled = !(t && t.proposal); b.classList.toggle('hidden', !(t && t.proposal)); }
   }
@@ -3301,9 +3289,9 @@ class TablePanel extends Panel {
 panelTypes.table = TablePanel;
 async function pickTable(){
   const names = [...Tables.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!names.length){ toast('No table definitions yet — connect to the ECU first.', true); return null; }
+  if (!names.length){ toast('No table definitions. Connect to the ECU first.', true); return null; }
   return new Promise(res => {
-    const box = el('div'), inp = el('input'), list = el('div'); inp.type = 'search'; inp.placeholder = 'Search tables…'; inp.style.width = '100%'; list.style.cssText = 'max-height:52vh;overflow:auto;margin-top:8px';
+    const box = el('div'), inp = el('input'), list = el('div'); inp.type = 'search'; inp.placeholder = 'Search tables'; inp.style.width = '100%'; list.style.cssText = 'max-height:52vh;overflow:auto;margin-top:8px';
     const render = () => { list.textContent = ''; const q = inp.value.toLowerCase();
       for (const t of names.filter(t => t.name.toLowerCase().includes(q) || String(t.id) === q)){ const b = el('button', 'mi', `${t.name}  ·  ${t.def ? t.def.rows + '×' + t.def.cols : ''}  ·  ID ${t.id}${t.map2 ? ' · map 2' : ''}`);
         b.style.cssText = 'display:block;width:100%;text-align:left;border:none;background:none;padding:4px 6px'; b.onclick = () => { $('modal')._resolve = null; closeModal(); res(t.id); }; list.appendChild(b); } };
@@ -3322,7 +3310,7 @@ class TunePanel extends Panel {
     const sec = (title, extra) => { const s = el('div', 'tsec'), h = el('h3', null, title); if (extra) h.appendChild(extra); s.appendChild(h); box.appendChild(s); return s; };
     // Writes
     const w = sec('ECU writes');
-    const r1 = el('div', 'row'); this.bArm = el('button', 'armbig'); this.bArm.onclick = doArm; this.bBurn = el('button', 'danger', 'Burn to flash'); this.bBurn.onclick = doBurn;
+    const r1 = el('div', 'row'); this.bArm = el('button', 'armbig'); this.bArm.onclick = doArm; this.bBurn = el('button', 'danger', 'Save to flash'); this.bBurn.onclick = doBurn;
     r1.append(this.bArm, this.bBurn); w.appendChild(r1);
     const r2 = el('div', 'row'); const bRead = el('button', null, 'Read VE / IGN / AFR'); bRead.onclick = async () => { for (const r of ['ve', 'ign', 'afr']){ const t = roleTable(r); if (t) await doReadTable(t); } };
     const bDefs = el('button', 'ghost', 'Load definitions…'); bDefs.title = 'Load a .mefw / .mecal / DEF .xml to override the built-in v62 definitions';
@@ -3352,8 +3340,8 @@ class TunePanel extends Panel {
     const det = el('details'), sum = el('summary', null, 'Filters and limits'); det.appendChild(sum); this.settings = el('div'); det.appendChild(this.settings); a.appendChild(det);
     this.buildSettings();
     // Ignition helper
-    const g = sec('Ignition helper');
-    g.appendChild(el('div', 'note', 'Never advances timing. Proposes a load-based cap; you approve the cells.'));
+    const g = sec('Ignition cap');
+    g.appendChild(el('div', 'note', 'Proposes a timing limit by load. It never advances timing. You accept the cells.'));
     const fld = (label, val, step) => { const f = el('label', 'field'), i = el('input'); i.type = 'number'; i.value = val; i.step = step; f.append(el('span', null, label), i); g.appendChild(f); return i; };
     this.igTaper = fld('Cap starts at load', 100, 5); this.igStart = fld('Max advance at that load (°)', 20, 0.5); this.igTarget = fld('Max advance at 200 load (°)', 12, 0.5);
     const r5 = el('div', 'row'); r5.style.marginTop = '6px';
@@ -3361,7 +3349,7 @@ class TunePanel extends Panel {
     this.igNote = el('div', 'note');
     bCap.onclick = () => { const t = roleTable('ign'); if (!t || !t.p) return toast('Read the ignition table first.', true);
       const r = igCapProposal(t, +this.igTaper.value, +this.igStart.value, +this.igTarget.value);
-      if (!r.n){ this.igNote.textContent = 'Every cell is already at or below that cap — nothing to propose.'; return; }
+      if (!r.n){ this.igNote.textContent = 'Every cell is already at or below that cap.'; return; }
       t.proposal = r.z; t.propSrc = 'boost timing cap'; this.igNote.textContent = `${r.n} cells would be retarded (largest cut ${r.maxCut.toFixed(1)}°). Review in the ignition table's Proposal view, then accept.`;
       logAct(`Ignition cap proposal: ${r.n} cells, max −${r.maxCut.toFixed(1)}°.`); UI.select(t.id, 'proposal'); };
     bKn.onclick = () => { const t = roleTable('ign'); if (!t || !t.p) return toast('Read the ignition table first.', true);
@@ -3382,15 +3370,15 @@ class TunePanel extends Panel {
     for (const [key, label, step] of AT_FIELDS){
       const f = el('label', 'field'), i = el('input'); f.appendChild(el('span', null, label));
       if (step === 'bool'){ i.type = 'checkbox'; i.checked = !!AT.S[key]; } else { i.type = 'number'; i.step = step; i.value = AT.S[key]; }
-      i.onchange = () => { AT.S[key] = step === 'bool' ? i.checked : parseFloat(i.value); if (AT.tuner) AT.tuner.S[key] = AT.S[key]; AT.save(); if (key === 'boost' && i.checked) logAct('Boost cells enabled for autotune. Watch the wideband.', 'w'); };
+      i.onchange = () => { AT.S[key] = step === 'bool' ? i.checked : parseFloat(i.value); if (AT.tuner) AT.tuner.S[key] = AT.S[key]; AT.save(); if (key === 'boost' && i.checked) logAct('Autotune can now change boost cells. Monitor the wideband AFR.', 'w'); };
       f.appendChild(i); box.appendChild(f);
     }
     const rs = el('button', 'ghost', 'Restore defaults'); rs.onclick = () => { const w = AT.S.wbOk; AT.S = Object.assign({}, AT_DEFAULTS, { wbOk: w }); AT.save(); this.buildSettings(); }; box.appendChild(rs);
   }
   refresh(){
     const n = [...Tables.values()].filter(t => t.ramDirty).length;
-    this.bArm.classList.toggle('on', TX.armed); this.bArm.textContent = TX.armed ? '⚠ WRITES ARMED — click to lock' : '🔒 Writes locked — click to arm';
-    this.bBurn.disabled = !(TX.armed && n && App.session); this.bBurn.textContent = n ? `Burn to flash (${n})` : 'Burn to flash';
+    this.bArm.classList.toggle('on', TX.armed); this.bArm.textContent = TX.armed ? 'Writes unlocked. Click to lock.' : 'Writes locked. Click to unlock.';
+    this.bBurn.disabled = !(TX.armed && n && App.session); this.bBurn.textContent = n ? `Save to flash (${n})` : 'Save to flash';
     this.defNote.textContent = Defs.data ? `Definitions: ${Defs.source === 'builtin' ? 'built-in ME442-V2B-PNP v62' : Defs.file} · ${Defs.data.tables.length} tables. Map 2 tables are listed but not used by default.` : 'Definitions load when the ECU connects (built in for ME442-V2B-PNP v62).';
     this.refreshAT();
   }
@@ -3400,9 +3388,9 @@ class TunePanel extends Panel {
     this.liveBox.classList.toggle('hidden', !live); this.logBox.classList.toggle('hidden', live);
     this.bStart.textContent = AT.running ? 'Stop autotune' : 'Start autotune'; this.bStart.className = AT.running ? 'danger' : 'primary';
     this.state.className = 'bigstate' + (AT.running ? (AT.writing ? ' run' : ' prop') : '');
-    this.state.textContent = AT.running ? (AT.writing ? 'RUNNING — writing to ECU RAM' : 'RUNNING — building a proposal') : (AT.tuner ? 'Stopped' : 'Not running');
+    this.state.textContent = AT.running ? (AT.writing ? 'Running, writing to ECU RAM' : 'Running, building a proposal') : (AT.tuner ? 'Stopped' : 'Not running');
     this.badge.textContent = AT.running ? (AT.writing ? 'live' : 'proposal') : 'idle'; this.badge.className = 'badge' + (AT.running ? (AT.writing ? ' bad' : ' ok') : '');
-    this.hint.textContent = TX.armed ? 'Writes are armed: each batch is written to ECU RAM and verified. Burn to flash when happy.' : 'Writes are locked: autotune builds a proposal you review in the VE table (Proposal view).';
+    this.hint.textContent = TX.armed ? 'Writes are unlocked. Each batch is written to ECU RAM and verified. Save to flash to keep the values.' : 'Writes are locked. Autotune builds a proposal, shown in the VE table under Proposal.';
     const box = this.stat; box.textContent = ''; const tn = AT.tuner; if (!tn) return;
     const s = tn.stats, add = (k, v) => box.append(el('span', null, k), el('b', null, v));
     if (AT.logInfo && !AT.running && AT.mode === 'log') add('Log', AT.logInfo.name);
@@ -3415,7 +3403,7 @@ class TunePanel extends Panel {
     const box = this.tlist; if (!box) return; box.textContent = '';
     const list = [...Tables.values()].sort((a, b) => (b.role ? 1 : 0) - (a.role ? 1 : 0) || (a.role || '').localeCompare(b.role || '') || a.name.localeCompare(b.name, undefined, { numeric: true }));
     this.tcount.textContent = list.length ? ' ' + list.length : '';
-    if (!list.length){ box.appendChild(el('div', 'note', 'No tables yet — connect to the ECU.')); return; }
+    if (!list.length){ box.appendChild(el('div', 'note', 'No tables. Connect to the ECU.')); return; }
     for (const t of list){
       const it = el('div', 'titem');
       it.appendChild(t.role ? el('span', 'role ' + t.role, ROLE_LABEL[t.role]) : el('span', 'role', '·'));
@@ -3549,7 +3537,7 @@ function gearCalc(rpm, v, t, S){
   return S.gear;
 }
 
-/* ── Maths channels (Edit ▾ › Maths channels): user expressions, e.g. avg([Int. WB AFR], 10) ──
+/* ── Math channels (Edit ▾ › Math channels): user expressions, e.g. avg([Int. WB AFR], 10) ──
    [Channel name] reads a channel; functions: avg(x, n) window average, ema(x, s) exponential (time constant s),
    deriv(x) per second, integ(x) time integral, delay(x, n) n samples ago, abs min max sqrt pow log exp round floor
    ceil clamp(x, lo, hi) iff(cond, a, b); operators + - * / % ( ) < > <= >= == != && || ?: and t (time, s). */
@@ -3611,13 +3599,13 @@ function planDerived(defs){
 App.markers = []; App.markAll = [];   // markAll: every marker this session has written into the Marker column (never cleared from screen)
 function markersChanged(){ App.styleRev = (App.styleRev || 0) + 1; App.dirty = true; }
 function addMarker(){
-  const st = App.store; if (!st || !st.n){ toast('Nothing to mark yet — connect or open a log first.'); return; }
+  const st = App.store; if (!st || !st.n){ toast('No data to mark. Connect or open a log first.'); return; }
   const fromLog = App.source === 'log';
   const t = fromLog ? (App.cursorT !== null && App.cursorT !== undefined ? App.cursorT : viewRange()[1]) : st.tMax();
   App.markAll.push(t); App.markAll.sort((a, b) => a - b);
   App.markers.push(t); App.markers.sort((a, b) => a - b); markersChanged();
   const n = App.markers.indexOf(t) + 1, rec = App.recs.main || App.recs.user;
-  toast(`Marker M${n} at ${fmtTime(t - (st.t0 || 0), 0.1)}` + (fromLog ? ' (only on screen — log files are not changed)' : rec ? ' — saved in the log' : ''));
+  toast(`Marker M${n} at ${fmtTime(t - (st.t0 || 0), 0.1)}` + (fromLog ? ' (on screen only, the log file is not changed)' : rec ? ', saved in the log' : ''));
 }
 function markersFromStore(st){
   const c = st.byName.get('Marker'), out = []; if (!c || !st.n) return out;
@@ -3631,7 +3619,7 @@ function gotoMarker(t){
   App.view.live = false; App.view.end = Math.min(st.tMax(), t + App.view.span / 2); syncLiveButton(); syncSpanSeg(); App.dirty = true;
 }
 function jumpMarker(dir){
-  if (!App.markers.length){ toast('No markers yet — press M to drop one.'); return; }
+  if (!App.markers.length){ toast('No markers. Press M to add one.'); return; }
   const [t0, t1] = viewRange(), mid = (t0 + t1) / 2, list = App.markers;
   const t = dir > 0 ? list.find(m => m > mid + 0.05) : [...list].reverse().find(m => m < mid - 0.05);
   if (t === undefined){ toast(dir > 0 ? 'No later marker.' : 'No earlier marker.'); return; }
@@ -3645,10 +3633,10 @@ const TP = (title, names, extra) => Object.assign({ type: 'strip', title, traces
 const MP = (title, z, extra) => Object.assign({ type: 'map', title, x: 'RPM', y: 'MAP', z, mode: 'grid', span: 1, h: 340 }, extra || {});
 const DEFAULT_VIEWS = [
   { id: 'overview', name: 'MAIN', cols: 2, panels: [   // MAIN: the user's own dashboard (was 'Overview')
-    TP('RPM · TPS · speed', ['RPM','TPS','VSS Speed'], { h: 200 }),
-    TP('MAP & boost', ['MAP', { name: 'Boost Final Duty', color: '#2ee6b6' }], { h: 200 }),
+    TP('RPM, TPS, speed', ['RPM','TPS','VSS Speed'], { h: 200 }),
+    TP('MAP, boost duty', ['MAP', { name: 'Boost Final Duty', color: '#35cfc4' }], { h: 200 }),
     TP('Air / fuel', ['Int. WB AFR','Inj. Target AFR','Inj. Lambda Trim'], { h: 200 }),
-    TP('Ignition', ['Ign. Adv. Final', { name: 'Ign. Adv. Spark Scatter Add', color: '#2ee6b6', axis: 'R' }], { h: 200 }),
+    TP('Ignition', ['Ign. Adv. Final', { name: 'Ign. Adv. Spark Scatter Add', color: '#35cfc4', axis: 'R' }], { h: 200 }),
     TP('Temperatures', ['Coolant Temp.','Intake Air Temp.'], { h: 200 }),
     TP('Electrical', ['Battery Voltage','Alt. Ctrl. Duty'], { h: 200 }),
     { type: 'table', role: 've', span: 1, h: 430 }, { type: 'table', role: 'ign', span: 1, h: 430 } ] },
@@ -3656,7 +3644,7 @@ const DEFAULT_VIEWS = [
   { id: 'tune', name: 'Tune (VE autotune)', cols: 2, panels: [
     { type: 'table', role: 've', span: 1, h: 500, edit: true }, { type: 'tune', title: 'Tuning', span: 1, h: 500 },
     { type: 'table', role: 'ign', span: 1, h: 440, edit: true }, { type: 'table', role: 'afr', span: 1, h: 440, edit: true },
-    TP('AFR vs target · closed-loop trim', ['Int. WB AFR', 'Inj. Target AFR', { name: 'Inj. Lambda Trim', axis: 'R' }], { span: 2, h: 200 }) ] },
+    TP('AFR, target AFR, closed-loop trim', ['Int. WB AFR', 'Inj. Target AFR', { name: 'Inj. Lambda Trim', axis: 'R' }], { span: 2, h: 200 }) ] },
 ];
 const clone = o => JSON.parse(JSON.stringify(o));
 function loadViews(){
@@ -3668,7 +3656,7 @@ function loadViews(){
     if (ov && !ov.panels.some(p => p.type === 'table')) ov.panels.push({ type: 'table', role: 've', span: 1, h: 430 }, { type: 'table', role: 'ign', span: 1, h: 430 });
     if (!v.some(x => x.id === 'tune')){ const i = v.findIndex(x => x.id === 'overview'); v.splice(i + 1, 0, clone(DEFAULT_VIEWS.find(x => x.id === 'tune'))); }
   }
-  if (mig < 5){   // higher-contrast palette: move saved trace colours to the new equivalents
+  if (mig < 8){   // new palette: move saved trace colors to the same slot in it
     for (const view of v) for (const p of view.panels) for (const tr of p.traces || []) if (tr.color && OLD_PALETTE_MAP[tr.color.toLowerCase()]) tr.color = OLD_PALETTE_MAP[tr.color.toLowerCase()];
   }
   if (mig < 6){   // MAIN is the dashboard in use: drop the stock views nobody used (a copy of the old list is kept)
@@ -3684,7 +3672,7 @@ function loadViews(){
   if (mig < 7){   // the Cluster view (gauges), after MAIN
     if (!v.some(x => x.id === 'cluster')){ const i = Math.max(0, v.findIndex(x => /^\s*main\s*$/i.test(x.name || ''))); v.splice(i + 1, 0, clone(DEFAULT_VIEWS.find(x => x.id === 'cluster'))); }
   }
-  try { localStorage.setItem('me442dash.viewsMigr', '7'); } catch(e){}
+  try { localStorage.setItem('me442dash.viewsMigr', '8'); } catch(e){}
   for (const view of v){ view.id = view.id || uid(); for (const p of view.panels) p.id = p.id || uid(); }
   return v;
 }
@@ -3706,11 +3694,11 @@ function buildWork(){
   if (!App.store){
     const e = el('div', 'empty-work'), c = el('div', 'card');
     c.innerHTML = useUsb()
-      ? '<h3>Not streaming yet</h3><div>Plug the ECU into this phone with a USB-C OTG cable or adapter and tap Connect ECU (the first time, Chrome asks you to allow the ECU). After that it connects by itself when plugged in, and reconnects if the link drops. Tap the top edge for the toolbar. Settings › Vehicle sets up your car.</div>'
-      : '<h3>Not streaming yet</h3><div>Plug in the ECU\'s USB and it connects by itself (the very first time, click Connect ECU once and pick the port so the browser allows it). Close MEITE first — only one program can use the ECU\'s COM port. The link also reconnects by itself if it drops. Move the mouse to the top edge for the toolbar; ✎ Edit layout opens the channel list and panel controls. Scroll = zoom time · arrow keys = scroll the page. Settings › Vehicle sets up your car.</div>';
-    const row = el('div', 'row'), b1 = el('button', 'primary', 'Connect ECU'), b3 = el('button', null, 'Open a log'), b4 = el('button', null, 'Try the demo');
-    b1.onclick = () => userConnect(false); b3.onclick = openLogBrowser; b4.onclick = () => startDemo(); b4.title = 'A simulated ECU, to look around without a car'; row.append(b1, b3, b4);
-    if (canInstall()){ const b5 = el('button', null, '⤓ Install app'); b5.title = 'Put Tooner Stoodio on your home screen / desktop as an app'; b5.onclick = installApp; row.appendChild(b5); } c.appendChild(row); e.appendChild(c); w.appendChild(e);
+      ? '<h3>Not connected</h3><div>Plug the ECU into this phone with a USB-C OTG cable or adapter and tap Connect ECU. The first time, Chrome asks for permission. After that the app connects when the ECU is plugged in. Tap the top edge of the screen for the toolbar. Enter your car in Settings › Vehicle.</div>'
+      : '<h3>Not connected</h3><div>Close MEITE, then plug in the ECU\'s USB cable. The first time, click Connect ECU and pick the port. After that the app connects when the ECU is plugged in. Move the mouse to the top edge of the screen for the toolbar. Edit layout opens the channel list and panel controls. Scroll to zoom the time axis. Enter your car in Settings › Vehicle.</div>';
+    const row = el('div', 'row'), b1 = el('button', 'primary', 'Connect ECU'), b3 = el('button', null, 'Open a log'), b4 = el('button', null, 'Start demo');
+    b1.onclick = () => userConnect(false); b3.onclick = openLogBrowser; b4.onclick = () => startDemo(); b4.title = 'Runs with a simulated ECU'; row.append(b1, b3, b4);
+    if (canInstall()){ const b5 = el('button', null, 'Install app'); b5.title = 'Install Tooner Stoodio as an app on this device'; b5.onclick = installApp; row.appendChild(b5); } c.appendChild(row); e.appendChild(c); w.appendChild(e);
   }
   for (const spec of App.cur.panels){
     const T = panelTypes[spec.type]; if (!T) continue;
@@ -3741,7 +3729,7 @@ function onStoreChanged(){
 const APP_QR = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 37 37\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h37v37H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m2 0h1m1 0h1m1 0h1m2 0h5m2 0h1m2 0h7M2 3.5h1m5 0h1m3 0h1m1 0h6m4 0h1m3 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h1m1 0h4m1 0h1m1 0h7m2 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h5m1 0h1m1 0h1m2 0h2m3 0h1m1 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h2m3 0h1m1 0h1m2 0h1m4 0h1m2 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h3m2 0h5m2 0h2m4 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m1 0h3m1 0h2m5 0h1m2 0h1M2 10.5h1m1 0h5m2 0h1m2 0h2m1 0h1m1 0h1m4 0h3m1 0h5M3 11.5h1m3 0h1m2 0h1m1 0h1m5 0h1m1 0h2m2 0h2m2 0h2m1 0h2m1 0h1M7 12.5h4m2 0h1m3 0h1m2 0h1m3 0h1m5 0h1m1 0h2M2 13.5h1m1 0h4m1 0h4m1 0h1m1 0h1m1 0h1m4 0h2m1 0h3m1 0h5M2 14.5h1m2 0h1m1 0h3m1 0h2m7 0h1m2 0h1m1 0h3m2 0h2m1 0h2M4 15.5h2m1 0h1m1 0h3m2 0h1m1 0h4m2 0h2m1 0h1m1 0h2m2 0h1m1 0h2M4 16.5h2m2 0h1m3 0h1m7 0h2m1 0h2m1 0h3m2 0h1m1 0h1M4 17.5h2m1 0h1m1 0h5m4 0h1m2 0h3m3 0h2m1 0h3M3 18.5h4m1 0h1m2 0h1m3 0h2m2 0h1m1 0h2m3 0h2m1 0h2m3 0h1M3 19.5h1m1 0h3m4 0h3m1 0h1m2 0h1m1 0h1m2 0h2m2 0h2m1 0h2m1 0h1M2 20.5h3m1 0h5m3 0h1m2 0h1m1 0h1m2 0h1m1 0h1m1 0h2m1 0h2m1 0h2M2 21.5h1m1 0h2m1 0h1m2 0h1m1 0h1m1 0h3m2 0h2m4 0h1m3 0h4M2 22.5h1m1 0h2m2 0h2m1 0h1m2 0h1m2 0h2m3 0h6m1 0h3m1 0h1M2 23.5h2m3 0h1m3 0h1m2 0h4m2 0h1m2 0h1m1 0h1m2 0h2m1 0h1m2 0h1M2 24.5h1m2 0h4m1 0h1m5 0h3m3 0h2m5 0h2m2 0h1M2 25.5h1m3 0h2m2 0h1m2 0h3m1 0h1m2 0h1m2 0h3m1 0h3m1 0h2m1 0h1M2 26.5h1m2 0h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m2 0h6m2 0h2M10 27.5h2m6 0h1m1 0h2m1 0h2m1 0h1m3 0h1m1 0h3M2 28.5h7m2 0h1m3 0h1m1 0h2m1 0h1m2 0h1m1 0h2m1 0h1m1 0h1m1 0h2M2 29.5h1m5 0h1m1 0h1m3 0h2m1 0h2m4 0h4m3 0h5M2 30.5h1m1 0h3m1 0h1m1 0h2m3 0h1m1 0h1m2 0h1m2 0h1m2 0h6m1 0h2M2 31.5h1m1 0h3m1 0h1m1 0h1m1 0h1m3 0h4m2 0h4m1 0h1m2 0h3m1 0h1M2 32.5h1m1 0h3m1 0h1m1 0h4m6 0h2m1 0h1m4 0h2m1 0h2M2 33.5h1m5 0h1m2 0h3m1 0h2m1 0h1m1 0h4m3 0h2m1 0h3M2 34.5h7m1 0h3m1 0h1m1 0h1m1 0h2m1 0h2m2 0h5m1 0h1m1 0h1\"/></svg>\n";
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (!App.store && App.cur) buildWork(); });
-addEventListener('appinstalled', () => { installEvt = null; toast('Installed — open Tooner Stoodio from your home screen. It works without signal.'); if (!App.store && App.cur) buildWork(); });
+addEventListener('appinstalled', () => { installEvt = null; toast('Installed. Open Tooner Stoodio from the home screen. It also works offline.'); if (!App.store && App.cur) buildWork(); });
 function canInstall(){ return !!installEvt && !matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches; }
 async function installApp(){ const e = installEvt; if (!e) return; installEvt = null; e.prompt(); try { await e.userChoice; } catch(x){} if (!App.store && App.cur) buildWork(); }
 function fillDatalist(){
@@ -3767,7 +3755,7 @@ function buildChannelList(){
   for (const c of App.store.chans.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))){
     const row = el('div', 'chan'), key = el('span', 'key'), nm = el('span', 'nm', c.name), v = el('span', 'v'), plus = el('button', null, '⊕'), star = el('button', 'star', '☆');
     row.draggable = true; nm.title = c.name + (c.id !== null ? `  ·  ID ${c.id}` : '  ·  calculated') + `  ·  ${TYPE_INFO[c.type] ? TYPE_INFO[c.type].n : ''}  ·  ${c.kind}`;
-    plus.title = 'New plot with this channel'; star.title = 'Toggle gauge tile';
+    plus.title = 'New plot with this channel'; star.title = 'Show or hide as a gauge';
     row.append(key, nm, v, plus, star); row._c = c; row._v = v; row._key = key; row._star = star;
     row.onclick = e => { if (e.target === plus || e.target === star) return; addToTarget(c.name); };
     plus.onclick = e => { e.stopPropagation(); addPanel(TP(c.name, [c.name])); refreshChannelList(true); };
@@ -3820,11 +3808,11 @@ function placePop(p, anchor){
   p.style.left = Math.max(8, left) + 'px'; p.style.top = top + 'px';
 }
 function colorPop(anchor, cur, cb){
-  const p = openPop(anchor); p.appendChild(el('h4', null, 'Trace colour'));
+  const p = openPop(anchor); p.appendChild(el('h4', null, 'Trace color'));
   const sw = el('div', 'sw');
   for (const c of SWATCHES){ const b = el('button', c.toLowerCase() === (cur || '').toLowerCase() ? 'sel' : ''); b.style.background = c; b.title = c; b.onclick = () => { cb(c); closePops(); }; sw.appendChild(b); }
   p.appendChild(sw);
-  const l = el('label', null, 'Custom'), inp = el('input'); inp.type = 'color'; inp.value = cur || '#338ced'; inp.oninput = () => cb(inp.value); l.appendChild(inp); p.appendChild(l);
+  const l = el('label', null, 'Custom'), inp = el('input'); inp.type = 'color'; inp.value = cur || PALETTE[0]; inp.oninput = () => cb(inp.value); l.appendChild(inp); p.appendChild(l);
   placePop(p, anchor);
 }
 function menuPop(anchor, title, items){
@@ -3856,7 +3844,7 @@ function askText(title, def){
 }
 function askChannel(title){
   return new Promise(res => {
-    const box = el('div'), inp = el('input'), list = el('div'); inp.type = 'search'; inp.placeholder = 'Search…'; inp.style.width = '100%';
+    const box = el('div'), inp = el('input'), list = el('div'); inp.type = 'search'; inp.placeholder = 'Search'; inp.style.width = '100%';
     list.style.cssText = 'max-height:52vh;overflow:auto;margin-top:8px';
     const names = App.store ? App.store.chans.map(c => c.name) : Object.values(NAMES);
     const render = () => { list.textContent = ''; const q = inp.value.toLowerCase();
@@ -3870,7 +3858,7 @@ function askChannel(title){
    ═══════════════════════════════════════════════════════════════════════════ */
 async function openLogBrowser(){
   const body = el('div'), head = el('div'); head.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap';
-  const search = el('input'); search.type = 'search'; search.placeholder = 'Filter…'; search.style.flex = '1';
+  const search = el('input'); search.type = 'search'; search.placeholder = 'Filter'; search.style.flex = '1';
   const kinds = el('div', 'seg'); let kind = openLogBrowser.kind || 'all';
   for (const [k, t] of [['all', 'All'], ['user', 'User logs'], ['main', 'Main logs']]){ const b = el('button', k === kind ? 'sel' : '', t); b.onclick = () => { openLogBrowser.kind = k; openLogBrowser(); }; kinds.appendChild(b); }
   const pick = el('button', null, FS.opfs ? 'Phone storage' : FS.dir ? 'Change folder…' : 'Choose logs folder…'), other = el('button', null, 'Open other file…'); if (FS.opfs) pick.disabled = true;
@@ -3882,10 +3870,10 @@ async function openLogBrowser(){
   openModal('Logs', body, [], true);
   let dir = FS.dir;
   if (dir && FS.perm !== 'granted'){
-    info.textContent = `Folder "${dir.name}" needs permission again (browser security).`;
+    info.textContent = `Folder "${dir.name}" needs permission again.`;
     const allow = el('button', 'primary', 'Allow access'); allow.onclick = async () => { await ensureLogsDir(true); openLogBrowser(); }; info.appendChild(document.createTextNode(' ')); info.appendChild(allow); return;
   }
-  if (!dir){ info.textContent = 'Pick a folder for logs (for example dev › projects › Tooner Stoodio › Logs). Recordings are saved there automatically.'; return; }
+  if (!dir){ info.textContent = 'Choose a folder for logs, for example dev › projects › Tooner Stoodio › Logs. Recordings are saved there.'; return; }
   // logs live in User/, Main/<date>/ and (older ones) the folder itself
   const all = [];
   const walk = async (d, path) => { for await (const [name, h] of d.entries()){
@@ -3896,26 +3884,26 @@ async function openLogBrowser(){
   for (const F of all) if (kind === 'all' || F.kind === kind || (kind === 'main' && F.kind === 'other')){ F.f = await F.h.getFile(); files.push(F); }
   files.sort((a, b) => b.f.lastModified - a.f.lastModified);
   const total = files.reduce((n, F) => n + F.f.size, 0), fmtSize = n => n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1e3) + ' kB';
-  info.textContent = `Folder: ${dir.name} · ${files.length} logs · ${fmtSize(total)} · click a log to open it; "Whole drive" opens every part of a long drive as one log.`;
+  info.textContent = `Folder: ${dir.name}, ${files.length} logs, ${fmtSize(total)}. Click a log to open it. "Whole drive" opens all parts of a long drive as one log.`;
   const hr = el('tr'); ['Log', 'Type', 'Recorded', 'Duration', 'Channels', 'Size'].forEach(t => hr.appendChild(el('th', null, t))); table.appendChild(hr);
   const rows = [];
   for (const F of files){
     const tr = el('tr', 'click'), d = new Date(F.f.lastModified);
-    const dur = el('td', 'num', '…'), chs = el('td', 'num', '…'), ty = el('td', null, F.kind === 'user' ? 'USER LOG' : F.kind === 'main' ? 'main' : '');
+    const dur = el('td', 'num', '…'), chs = el('td', 'num', '…'), ty = el('td', null, F.kind === 'user' ? 'User' : F.kind === 'main' ? 'Main' : '');
     if (F.kind === 'user'){ ty.style.color = 'var(--accent)'; ty.style.fontWeight = '600'; }
     tr.append(el('td', null, F.name), ty, el('td', 'num', d.toLocaleString()), dur, chs, el('td', 'num', fmtSize(F.f.size)));
     tr.title = [dir.name, ...F.path, F.name].join(' › ');
     tr.onclick = () => openLogFile(F.f); table.appendChild(tr); rows.push({ tr, F, dur, chs });
     if (FS.opfs){   // phone: logs are in app storage — get them out with Share (Drive, email…) or Download
       const box = el('span'); box.style.cssText = 'margin-left:8px;display:inline-flex;gap:4px';
-      const sh = el('button', null, 'Share'), dl = el('button', null, '⤓'); sh.style.cssText = dl.style.cssText = 'padding:1px 8px;font-size:11px';
+      const sh = el('button', null, 'Share'), dl = el('button', null, 'Download'); sh.style.cssText = dl.style.cssText = 'padding:1px 8px;font-size:11px';
       dl.title = 'Download to the phone'; dl.onclick = e => { e.stopPropagation(); download(F.f, F.name); };
       sh.onclick = async e => { e.stopPropagation(); const file = new File([F.f], F.name, { type: 'text/csv' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) try { await navigator.share({ files: [file], title: F.name }); } catch(x){} else download(F.f, F.name); };
       box.append(sh, dl); tr.cells[0].appendChild(box);
     }
   }
-  if (!files.length) info.textContent = `No ${kind === 'user' ? 'user ' : kind === 'main' ? 'main ' : ''}logs in "${dir.name}" yet. Recordings will appear here.`;
+  if (!files.length) info.textContent = `No ${kind === 'user' ? 'user ' : kind === 'main' ? 'main ' : ''}logs in "${dir.name}" . Recordings appear here.`;
   search.oninput = () => { const q = search.value.toLowerCase(); for (const r of rows) r.tr.classList.toggle('hidden', !r.F.name.toLowerCase().includes(q)); };
   setTimeout(() => search.focus(), 0);
   // fill in durations from the first and last lines of each CSV (cheap partial reads)
@@ -3942,9 +3930,9 @@ async function openLogBrowser(){
   for (const D of drives){ if (D.length < 2) continue;
     const total = D.reduce((n, r) => n + r.sec, 0);
     D.forEach((r, k) => {
-      r.tr.cells[1].textContent = `main ${k + 1}/${D.length}`;
-      const b = el('button', null, `▶ Whole drive · ${fmtTime(total, 1)}`); b.style.cssText = 'margin-left:8px;padding:1px 8px;font-size:11px';
-      b.title = `Open all ${D.length} parts of this drive as one continuous log`;
+      r.tr.cells[1].textContent = `Main ${k + 1}/${D.length}`;
+      const b = el('button', null, `Whole drive, ${fmtTime(total, 1)}`); b.style.cssText = 'margin-left:8px;padding:1px 8px;font-size:11px';
+      b.title = `Open all ${D.length} parts of this drive as one log`;
       b.onclick = e => { e.stopPropagation(); openDrive(D.map(x => x.F.f)); };
       r.tr.cells[0].appendChild(b);
     });
@@ -3952,14 +3940,14 @@ async function openLogBrowser(){
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Settings: general, colour scales, alarms, state labels
+   Settings: general, color scales, alarms, state labels
    ═══════════════════════════════════════════════════════════════════════════ */
 function pseudoChan(name){ const D = defOf(name); return chanOf(name) || { name, id: null, kind: (DERIVED.find(d => d.name === name) || {}).kind || inferKind(name), type: 0, trimMult: true, rawMax: 0, adc: !!(D && D[2] === 'ADCRaw'), uh: D ? D[1] : '' }; }
 function openSettings(tab){
   tab = tab || 'general';
   const body = el('div'), tabs = el('div', 'seg'); tabs.style.marginBottom = '10px';
   const panes = { general: settingsGeneral, vehicle: settingsVehicle, scales: settingsScales, alarms: settingsAlarms, states: settingsStates };
-  for (const [k, t] of [['general', 'General'], ['vehicle', 'Vehicle'], ['scales', 'Colour scales'], ['alarms', 'Alarms'], ['states', 'State labels']]){ const b = el('button', k === tab ? 'sel' : '', t); b.onclick = () => openSettings(k); tabs.appendChild(b); }
+  for (const [k, t] of [['general', 'General'], ['vehicle', 'Vehicle'], ['scales', 'Color scales'], ['alarms', 'Alarms'], ['states', 'State labels']]){ const b = el('button', k === tab ? 'sel' : '', t); b.onclick = () => openSettings(k); tabs.appendChild(b); }
   body.appendChild(tabs); body.appendChild(panes[tab]());
   const done = el('button', 'primary', 'Done'); done.onclick = () => { saveSettings(); closeModal(); App.dirty = true; for (const p of App.panels) p.needs = true; refreshChannelList(true); };
   openModal('Settings', body, [done], true);
@@ -3969,42 +3957,42 @@ function settingsGeneral(){
   const row = (label, ctl, hint) => { const tr = el('tr'), a = el('td', null, label), b = el('td'); b.appendChild(ctl); if (hint){ const h = el('div', 'hint', hint); h.style.margin = '2px 0 0'; b.appendChild(h); } tr.append(a, b); t.appendChild(tr); };
   const chk = (key, fn) => { const c = el('input'); c.type = 'checkbox'; c.checked = !!Settings[key]; c.onchange = () => { Settings[key] = c.checked; saveSettings(); if (fn) fn(); }; return c; };
   { const c = el('input'); c.type = 'checkbox'; c.checked = Settings.keepAwake !== false; c.onchange = () => { Settings.keepAwake = c.checked; saveSettings(); wakeTick(); };
-    row('Keep the screen on while the ECU is connected', c, 'Stops the laptop dimming or sleeping during a drive. Released when the ECU disconnects.'); }
-  row('Always log while the engine runs', chk('autoRecord', updateRecUi),'Main logs: Logs › Main › date. Starts 2 s after the engine is running and closes 15 s after it stops. The ● User log button records separately to Logs › User.');
+    row('Keep the screen on while the ECU is connected', c, 'Prevents dimming and sleep. Ends when the ECU disconnects.'); }
+  row('Record a main log while the engine runs', chk('autoRecord', updateRecUi),'Saved in Logs › Main › date. Starts 2 s after the engine starts and ends 15 s after it stops. User logs are separate and saved in Logs › User.');
   const sp = el('select'); for (const m of [5, 10, 15, 30, 60]){ const o = el('option', null, m + ' min'); o.value = m; if (m === (Settings.logSplitMin || 10)) o.selected = true; sp.appendChild(o); }
   sp.onchange = () => { Settings.logSplitMin = +sp.value; saveSettings(); };
-  row('Start a new main log file every', sp, 'About 15–20 MB per hour of driving in total, whatever the split (a 10-minute file is 2–3 MB).');
+  row('Main log file length', sp, 'Logs take about 15–20 MB per hour. A 10-minute file is 2–3 MB.');
   const rr = el('input'); rr.type = 'number'; rr.value = Settings.runRpm; rr.onchange = () => { Settings.runRpm = Math.max(50, +rr.value || 400); saveSettings(); };
-  row('"Engine running" above (rpm)', rr, 'Used by auto-record and alarms (alarms are off below this).');
+  row('Engine counts as running above (rpm)', rr, 'Main logs and alarms are off below this speed.');
   row('Alarm sound', chk('beep'));
   { // sharing: every browser runs its own copy; nothing leaves the device
     const URL_APP = 'https://cknight10010.github.io/tooner-stoodio/', box = el('div');
-    const link = el('a', null, URL_APP); link.href = URL_APP; link.target = '_blank'; link.style.color = 'var(--accent, #7cc4ff)';
+    const link = el('a', null, URL_APP); link.href = URL_APP; link.target = '_blank'; link.style.color = 'var(--text-primary)';
     const btn = el('button', null, navigator.share ? 'Share link' : 'Copy link'); btn.style.marginLeft = '8px';
     btn.onclick = async () => { try { if (navigator.share) await navigator.share({ title: 'Tooner Stoodio', url: URL_APP }); else { await navigator.clipboard.writeText(URL_APP); toast('Link copied'); } } catch(e){} };
     box.append(link, btn);
-    const qr = el('div'); qr.innerHTML = APP_QR; qr.style.cssText = 'width:150px;height:150px;margin-top:8px;border-radius:6px;overflow:hidden;background:#fff';
+    const qr = el('div'); qr.innerHTML = APP_QR; qr.style.cssText = 'width:150px;height:150px;margin-top:8px;overflow:hidden;background:#fff';
     qr.title = 'Scan with the phone camera to open the app'; box.appendChild(qr);
-    if (IS_ANDROID){ const ap = el('a', null, '⤓ Android helper: open Tooner Stoodio automatically when the ECU is plugged in'); ap.href = URL_APP + 'Tooner-Stoodio.apk'; ap.style.cssText = 'display:block;margin-top:8px;color:var(--accent, #7cc4ff)'; box.appendChild(ap); }
+    if (IS_ANDROID){ const ap = el('a', null, 'Download the Android helper. It opens the app when the ECU is plugged in.'); ap.href = URL_APP + 'Tooner-Stoodio.apk'; ap.style.cssText = 'display:block;margin-top:8px;color:var(--text-primary)'; box.appendChild(ap); }
     if (canInstall()){ const ib = el('button', 'primary', 'Install on this device'); ib.style.cssText = 'display:block;margin-top:8px'; ib.onclick = installApp; box.appendChild(ib); }
-    row('Use it on another phone or computer', box, 'Scan the code with your phone\'s camera, or open the link in Chrome, then ⋮ › Install app. Anyone can open this link in Chrome (desktop or Android) or Edge and install it. Each copy is separate: settings, views, vehicle setup and logs stay on that device and are never uploaded. Set your car in Settings › Vehicle.');
+    row('App link', box, 'Scan the code or open the link in Chrome, then choose ⋮ › Install app. Works in Chrome on Android and in Chrome or Edge on a computer. Each device has its own settings, views, vehicle data and logs. Nothing is uploaded.');
   }
   const lf = el('div'); lf.style.cssText = 'display:flex;gap:8px;align-items:center';
-  lf.append(el('span', null, FS.opfs ? 'Phone storage (in this app — Logs › Share / ⤓ to get them out)' : FS.dir ? FS.dir.name + (FS.perm === 'granted' ? '' : ' (needs permission)') : 'not set — logs download instead'));
+  lf.append(el('span', null, FS.opfs ? 'In this app. Use Share or Download in Logs to copy them out.' : FS.dir ? FS.dir.name + (FS.perm === 'granted' ? '' : ' (needs permission)') : 'Not set. Logs are downloaded.'));
   const ch = el('button', null, FS.dir ? 'Change…' : 'Choose…'); ch.onclick = async () => { await pickLogsDir(); openSettings('general'); }; lf.appendChild(ch);
   row('Logs folder', lf);
-  row('Keep toolbar visible', chk('topPinned', applyChrome)); row('Keep channel list visible', chk('sidePinned', applyChrome));
-  if (App.session && App.session.kind === 'demo'){ const c = el('input'); c.type = 'checkbox'; c.checked = !!App.demoOverheat; c.onchange = () => App.demoOverheat = c.checked; row('Demo: simulate overheating', c, 'Lets you see the coolant alarm.'); }
+  row('Keep the toolbar visible', chk('topPinned', applyChrome)); row('Keep the channel list visible', chk('sidePinned', applyChrome));
+  if (App.session && App.session.kind === 'demo'){ const c = el('input'); c.type = 'checkbox'; c.checked = !!App.demoOverheat; c.onchange = () => App.demoOverheat = c.checked; row('Demo: simulate overheating', c, 'Triggers the coolant alarm.'); }
   d.appendChild(t); return d;
 }
 // Vehicle: what gear / acceleration / torque / power are computed from. Changes recompute the data already held.
 function settingsVehicle(){
   const d = el('div'), t = el('table'), V = Settings.vehicle;
-  d.appendChild(el('div', 'hint', 'Used for Gear (calc), Accel, Torque (est.) and Power (est.), the cluster tach and the speed glitch filter. Changing anything here recomputes them for the data on screen.'));
+  d.appendChild(el('div', 'hint', 'Used for Gear (calc), Accel, Torque (est.), Power (est.), the tach redline and the speed filter. Changes also apply to the data on screen.'));
   const row = (label, ctl, hint) => { const tr = el('tr'), a = el('td', null, label), b = el('td'); b.appendChild(ctl); if (hint){ const h = el('div', 'hint', hint); h.style.margin = '2px 0 0'; b.appendChild(h); } tr.append(a, b); t.appendChild(tr); };
   let timer = 0; const changed = () => { saveSettings(); clearTimeout(timer); timer = setTimeout(() => { gearCenters.key = null; rebuildDerived(); }, 400); };
   const num = (key, step, fn) => { const i = el('input'); i.type = 'number'; i.step = step || 'any'; i.value = V[key]; i.style.width = '90px'; i.onchange = () => { const v = +i.value; if (isFinite(v) && v > 0){ V[key] = fn ? fn(v) : v; changed(); } }; return i; };
-  row('Weight with driver (lb)', num('massLb', 10), 'Mass for torque / power. A turbo NB2 with driver is about 2,500–2,600 lb.');
+  row('Weight with driver (lb)', num('massLb', 10), 'Used for torque and power. A turbo NB2 with driver is about 2,500–2,600 lb.');
   row('Drag area Cd·A (m²)', num('cda', 0.01), 'NB Miata ≈ 0.38 × 1.6 m² ≈ 0.62 (hardtop/roof up).');
   row('Rolling resistance', num('crr', 0.001));
   const gb = el('select'); for (const [k, l] of [['auto', 'Auto-detect (NB2 6-speed / NB 5-speed)'], ['nb6', GEARBOXES.nb6.label], ['nb5', GEARBOXES.nb5.label], ['custom', 'Custom ratios']]){ const o = el('option', null, l); o.value = k; if (k === (V.gearbox || 'auto')) o.selected = true; gb.appendChild(o); }
@@ -4015,21 +4003,21 @@ function settingsVehicle(){
   cust.append(rat, el('span', 'hint', 'final'), fin); cust.classList.toggle('hidden', gb.value !== 'custom');
   gb.onchange = () => { V.gearbox = gb.value; V.cal = null; cust.classList.toggle('hidden', gb.value !== 'custom'); changed(); };
   const gw = el('div'); gw.append(gb, cust);
-  const cal = V.cal ? `Learned: ${(GEARBOXES[V.cal.box] || { label: 'custom' }).label}, ratio scale ${V.cal.scale} (from ${(V.cal.n || 0).toLocaleString()} steady samples).` : 'Not learned yet — it calibrates itself from steady driving in gear.';
+  const cal = V.cal ? `Calibrated: ${(GEARBOXES[V.cal.box] || { label: 'custom' }).label}, ratio scale ${V.cal.scale} (from ${(V.cal.n || 0).toLocaleString()} steady samples).` : 'Not calibrated. Calibrates from steady driving in gear.';
   row('Gearbox', gw, cal);
   const ty = el('input'); ty.value = V.tyre || ''; ty.placeholder = '205/45R16'; ty.style.width = '110px'; ty.onchange = () => { V.tyre = ty.value; V.cal = null; changed(); };
-  row('Tyre size', ty, 'Sets rpm per mph in each gear; small errors are learned away.');
-  const rc = el('button', null, 'Re-learn gears'); rc.onclick = () => { V.cal = null; GearLearn.hist.fill(0); GearLearn.total = GearLearn.since = 0; changed(); toast('Gear calibration cleared — it re-learns from the data.'); };
+  row('Tire size', ty, 'Sets rpm per mph in each gear. Calibration corrects small errors.');
+  const rc = el('button', null, 'Reset gear calibration'); rc.onclick = () => { V.cal = null; GearLearn.hist.fill(0); GearLearn.total = GearLearn.since = 0; changed(); toast('Gear calibration reset. It recalibrates from the data.'); };
   row('', rc);
-  row('Redline (rpm)', num('redline', 100, v => Math.max(3000, Math.min(12000, v))), 'Tach colour map and shift light.');
-  row('Speed glitch filter: max (mph)', num('speedMax', 5), 'Vehicle-speed samples above this, or jumps no car can make, are replaced by the last good value.');
+  row('Redline (rpm)', num('redline', 100, v => Math.max(3000, Math.min(12000, v))), 'Used for the tach zones and the shift lights.');
+  row('Highest valid speed (mph)', num('speedMax', 5), 'Speed samples above this, and impossible jumps, are replaced by the last valid value.');
   d.appendChild(t); return d;
 }
 function settingsScales(){
-  const d = el('div'); d.appendChild(el('div', 'hint', 'Value colours for gauges and plot bands. Each row covers values up to its limit (in the units shown). Colours: none, good (green), warning (amber), critical (red), cold (blue).'));
+  const d = el('div'); d.appendChild(el('div', 'hint', 'Colors for gauges and plot bands. Each row covers values up to its limit, in the units shown. Good is green, warning is amber, critical is red, cold is blue.'));
   for (const name of Object.keys(Settings.scales)){
     const segs = Settings.scales[name], c = pseudoChan(name), U = unitFor(c);
-    const box = el('div'); box.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px';
+    const box = el('div'); box.style.cssText = 'border:1px solid var(--line);padding:8px;margin-bottom:8px';
     const h = el('div'); h.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:4px'; h.appendChild(el('b', null, name)); h.appendChild(el('span', 'hint', U.u ? `(${U.u})` : '')); h.appendChild(el('div', 'spacer'));
     const del = el('button', 'ghost', 'Remove'); del.onclick = () => { delete Settings.scales[name]; saveSettings(); openSettings('scales'); }; h.appendChild(del); box.appendChild(h);
     const t = el('table');
@@ -4041,22 +4029,22 @@ function settingsScales(){
       lim.onchange = () => { s.max = U.inv(+lim.value); segs.sort((a, b) => a.max - b.max); saveSettings(); };
       col.onchange = () => { s.c = col.value; saveSettings(); }; lab.onchange = () => { s.l = lab.value; saveSettings(); };
       x.onclick = () => { if (segs.length > 1){ segs.splice(k, 1); if (segs[segs.length - 1].max !== Infinity) segs[segs.length - 1].max = Infinity; saveSettings(); openSettings('scales'); } };
-      const sw = el('span'); sw.style.cssText = `display:inline-block;width:12px;height:12px;border-radius:3px;background:${STATUS_COLORS[s.c] || 'transparent'};border:1px solid var(--line)`;
+      const sw = el('span'); sw.style.cssText = `display:inline-block;width:12px;height:12px;background:${STATUS_COLORS[s.c] || 'transparent'};border:1px solid var(--line)`;
       tr.append(el('td', null, k === segs.length - 1 ? 'above' : 'up to'), (() => { const td = el('td'); td.appendChild(lim); return td; })(), (() => { const td = el('td'); td.append(sw, document.createTextNode(' '), col); return td; })(), (() => { const td = el('td'); td.appendChild(lab); return td; })(), (() => { const td = el('td'); td.appendChild(x); return td; })());
       t.appendChild(tr);
     });
     box.appendChild(t);
-    const add = el('button', 'ghost', '＋ Add range'); add.onclick = () => { const last = segs[segs.length - 2]; segs.splice(segs.length - 1, 0, { max: last ? last.max * 1.1 : 0, c: 'warning', l: '' }); saveSettings(); openSettings('scales'); }; box.appendChild(add);
+    const add = el('button', 'ghost', 'Add range'); add.onclick = () => { const last = segs[segs.length - 2]; segs.splice(segs.length - 1, 0, { max: last ? last.max * 1.1 : 0, c: 'warning', l: '' }); saveSettings(); openSettings('scales'); }; box.appendChild(add);
     d.appendChild(box);
   }
   const row = el('div'); row.style.cssText = 'display:flex;gap:8px';
-  const add = el('button', null, '＋ Colour scale for a channel…'); add.onclick = async () => { const n = await askChannel('Channel for a colour scale'); if (n){ Settings.scales[n] = [{ max: 0, c: 'good', l: '' }, { max: Infinity, c: 'warning', l: '' }]; saveSettings(); } openSettings('scales'); };
+  const add = el('button', null, 'Add color scale…'); add.onclick = async () => { const n = await askChannel('Channel for the color scale'); if (n){ Settings.scales[n] = [{ max: 0, c: 'good', l: '' }, { max: Infinity, c: 'warning', l: '' }]; saveSettings(); } openSettings('scales'); };
   const rst = el('button', 'ghost', 'Restore defaults'); rst.onclick = () => { Settings.scales = JSON.parse(JSON.stringify(DEFAULT_SCALES, (k, v) => v === Infinity ? 1e99 : v)); for (const k in Settings.scales) for (const s of Settings.scales[k]) if (s.max >= 1e98) s.max = Infinity; saveSettings(); openSettings('scales'); };
   row.append(add, rst); d.appendChild(row); return d;
 }
 function settingsAlarms(){
-  const d = el('div'); d.appendChild(el('div', 'hint', 'Critical alarms flash the whole screen red and sound a tone; warnings show an amber banner. Alarms only run while the ECU is connected and streaming and the engine has been running for 2 s; each one shows only while its condition holds (after the delay) and clears by itself. Values are in the units shown. “rises by” watches a counter: it takes a baseline “Delay” seconds after the engine starts and flashes for 1 second on every later climb larger than the limit.'));
-  const t = el('table'), hr = el('tr'); ['On', 'Name', 'Channel', '', 'Limit', 'And also (optional)', 'Delay s', 'Level', ''].forEach(h => hr.appendChild(el('th', null, h))); t.appendChild(hr);
+  const d = el('div'); d.appendChild(el('div', 'hint', 'Critical alarms flash the screen red and sound a tone. Warnings show an amber banner. Alarms are active when the ECU is streaming and the engine has run for 2 s. An alarm shows while its condition is true, after the delay. Values are in the units shown. “Rises by” is for counters: it takes a start value “Delay” seconds after the engine starts and shows for 1 second each time the counter rises by more than the limit.'));
+  const t = el('table'), hr = el('tr'); ['On', 'Name', 'Channel', '', 'Limit', 'Second condition (optional)', 'Delay s', 'Level', ''].forEach(h => hr.appendChild(el('th', null, h))); t.appendChild(hr);
   const chanIn = (v, fn) => { const i = el('input'); i.setAttribute('list', 'chanNames'); i.value = v || ''; i.style.width = '128px'; i.onchange = () => fn(i.value.trim()); return i; };
   const opSel = (v, fn, rises) => { const s = el('select'); for (const o of rises ? ['>', '<', 'rises'] : ['>', '<']){ const op = el('option', null, o === 'rises' ? 'rises by >' : o); op.value = o; if (o === v) op.selected = true; s.appendChild(op); } s.onchange = () => fn(s.value); return s; };
   const numIn = (ch, v, fn) => { const U = unitFor(pseudoChan(ch)), w = el('span'), i = el('input'); i.type = 'number'; i.step = 'any'; i.value = isFinite(v) ? +U.f(v).toFixed(1) : ''; i.onchange = () => fn(U.inv(+i.value)); w.append(i, document.createTextNode(' ' + U.u)); return w; };
@@ -4075,12 +4063,12 @@ function settingsAlarms(){
   });
   d.appendChild(t);
   const row = el('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
-  const add = el('button', null, '＋ Add alarm'); add.onclick = () => { Settings.alarms.push({ name: 'New alarm', ch: 'Coolant Temp.', op: '>', v: 100, run: true, and: null, delay: 1, level: 'warning', on: true }); saveSettings(); openSettings('alarms'); };
+  const add = el('button', null, 'Add alarm'); add.onclick = () => { Settings.alarms.push({ name: 'New alarm', ch: 'Coolant Temp.', op: '>', v: 100, run: true, and: null, delay: 1, level: 'warning', on: true }); saveSettings(); openSettings('alarms'); };
   const rst = el('button', 'ghost', 'Restore defaults'); rst.onclick = () => { Settings.alarms = clone(DEFAULT_ALARMS); saveSettings(); openSettings('alarms'); };
   row.append(add, rst); d.appendChild(row); return d;
 }
 function settingsStates(){
-  const d = el('div'); d.appendChild(el('div', 'hint', 'Names for state codes. Defaults come from MEITE\'s own definition for your ECU (ME442-V2B-PNP v62); type "0=Off, 1=On" to override.'));
+  const d = el('div'); d.appendChild(el('div', 'hint', 'Names for state codes. The defaults come from the MEITE definition for ME442-V2B-PNP v62. To change them, type for example "0=Off, 1=On".'));
   const names = new Set(Object.keys(STATE_LABELS_BUILTIN)); for (const id in DEFS) if (DEFS[id][4]) names.add(DEFS[id][0]); if (App.store) for (const c of App.store.chans) if (c.kind === 'state') names.add(c.name);
   for (const k of Object.keys(Settings.stateLabels)) names.add(k);
   const t = el('table'), hr = el('tr'); ['Channel', 'Live', 'Labels'].forEach(h => hr.appendChild(el('th', null, h))); t.appendChild(hr);
@@ -4088,7 +4076,7 @@ function settingsStates(){
   for (const n of [...names].sort((a, b) => (chanOf(b) ? 1 : 0) - (chanOf(a) ? 1 : 0) || a.localeCompare(b))){
     const tr = el('tr'), inp = el('input'), c = chanOf(n); inp.type = 'text'; inp.value = toTxt(Settings.stateLabels[n]); inp.placeholder = toTxt((DEF_BY_NAME[n] && DEF_BY_NAME[n][4]) || STATE_LABELS_BUILTIN[n]) || 'e.g. 0=Off, 1=On';
     inp.onchange = () => { const m = {}; for (const part of inp.value.split(',')){ const [a, ...b] = part.split('='); if (a && b.length && isFinite(+a)) m[+a] = b.join('=').trim(); } if (Object.keys(m).length) Settings.stateLabels[n] = m; else delete Settings.stateLabels[n]; saveSettings(); };
-    tr.append(el('td', null, n), el('td', 'num', c ? fmtVal(c, c.last) : 'not in stream'), (() => { const td = el('td'); td.appendChild(inp); return td; })()); t.appendChild(tr);
+    tr.append(el('td', null, n), el('td', 'num', c ? fmtVal(c, c.last) : 'Not in the data'), (() => { const td = el('td'); td.appendChild(inp); return td; })()); t.appendChild(tr);
   }
   d.appendChild(t); return d;
 }
@@ -4156,7 +4144,7 @@ function evalAlarms(){
     if (!beepTimer){ beep(); beepTimer = setInterval(beep, 700); }
   } else { ov.classList.add('hidden'); if (beepTimer){ clearInterval(beepTimer); beepTimer = null; } }
   const wb = $('warnBanner');
-  if (warn.length && !crit.length){ wb.classList.remove('hidden'); const wt = '⚠ ' + warn.map(x => x.sub || `${x.a.name}: ${fmtVal(x.c, x.c.last)}`).join('  ·  '); if (wb.textContent !== wt) wb.textContent = wt; } else wb.classList.add('hidden');
+  if (warn.length && !crit.length){ wb.classList.remove('hidden'); const wt = 'Warning: ' + warn.map(x => x.sub || `${x.a.name}: ${fmtVal(x.c, x.c.last)}`).join('  ·  '); if (wb.textContent !== wt) wb.textContent = wt; } else wb.classList.add('hidden');
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -4192,7 +4180,7 @@ function renderFrameDetail(e){
   for (const r of [[hexs(f, 0, 2), 'Sync', '"ME"'], [hexs(f, 2, 4), 'Length', `${n} bytes of payload`], [hexs(f, 4, 5), 'Type', f[4] === T_RESP ? 'response (from ECU)' : 'request (to ECU)'],
     [hexs(f, 5, 6), 'Class', CLASS_NAMES[f[5]] || '?'], [hexs(f, 6, 7), 'Command', (CMD_NAMES[f[5]] && CMD_NAMES[f[5]][f[6]]) || '?'],
     [n ? `${n} bytes` : '—', 'Payload', n ? (f[4] === T_RESP ? `status ${hex2(pl[0])} = ${STATUS_NAMES[pl[0]] || '?'}` : 'arguments') : 'none'],
-    [hexs(f, 7 + n, 9 + n), 'Checksum', crcGot === crcCalc ? '✓ matches' : '✗ expected ' + crcCalc.toString(16)]]){ const tr = el('tr'); tr.append(td(r[0], 'mono'), td(r[1]), td(r[2])); t.appendChild(tr); }
+    [hexs(f, 7 + n, 9 + n), 'Checksum', crcGot === crcCalc ? 'Matches' : 'Expected ' + crcCalc.toString(16)]]){ const tr = el('tr'); tr.append(td(r[0], 'mono'), td(r[1]), td(r[2])); t.appendChild(tr); }
   box.appendChild(t);
   const sch = App.lastSchema;
   if (f[4] === T_RESP && f[5] === 0 && f[6] === 0 && sch && pl.length){
@@ -4213,7 +4201,7 @@ function renderFrameDetail(e){
 }
 function renderSchemaTab(){
   const box = $('tabSchema'); box.textContent = ''; const sch = App.lastSchema;
-  if (!sch){ box.appendChild(el('div', null, 'Connect (or run the demo) to receive the channel schema from the ECU.')); return; }
+  if (!sch){ box.appendChild(el('div', null, 'Connect or start the demo to receive the channel list from the ECU.')); return; }
   box.appendChild(el('div', 'hint', `Each report = 1 status byte + these ${sch.ids.length} values packed in order (${sch.size} bytes, little-endian).`));
   const t = el('table'), h = el('tr'); ['#', 'Offset', 'Size', 'Type', 'ID', 'Channel', 'Kind', 'Raw', 'Display'].forEach(x => h.appendChild(el('th', null, x))); t.appendChild(h); box._live = [];
   sch.ids.forEach((id, k) => { const ty = sch.types[k], ti = TYPE_INFO[ty] || TYPE_INFO[0], tr = el('tr'), raw = el('td', 'num'), disp = el('td'), c = App.store?.chans[k];
@@ -4241,7 +4229,7 @@ Stop             TX ${ex(0, 0, 2, [0])}</pre><p>Types: 0 float32 · 1 int16 · 2
 function applyChrome(){
   const tb = $('topbar'), sb = $('sidebar'), ed = !!Settings.editMode, side = ed && !!Settings.sidePinned;
   document.body.classList.toggle('editing', ed);
-  $('btnEdit').classList.toggle('on-edit', ed); $('btnEdit').textContent = ed ? '✓ Done editing' : '✎ Edit layout';
+  $('btnEdit').classList.toggle('on-edit', ed); $('btnEdit').textContent = ed ? 'Done editing' : 'Edit layout';
   if (!ed) sb.classList.remove('show');
   tb.classList.toggle('pinned', !!Settings.topPinned); sb.classList.toggle('pinned', side);
   document.documentElement.style.setProperty('--top', Settings.topPinned ? '40px' : '0px');
@@ -4255,7 +4243,7 @@ function maybeHideTop(){ clearTimeout(hideTop); hideTop = setTimeout(() => { if 
 function showSide(){ if (!Settings.editMode) return; clearTimeout(hideSide); $('sidebar').classList.add('show'); refreshChannelList(true); }
 function setEditMode(on){ Settings.editMode = !!on; saveSettings(); closePops(); applyChrome(); }
 function maybeHideSide(){ clearTimeout(hideSide); hideSide = setTimeout(() => { if (!$('sidebar').matches(':hover') && document.activeElement !== $('chanSearch')) $('sidebar').classList.remove('show'); }, 500); }
-function syncLiveButton(){ $('btnLive').textContent = App.view.live ? '❚❚' : '▶ Live'; $('btnLive').classList.toggle('sel', !App.view.live); }
+function syncLiveButton(){ $('btnLive').textContent = App.view.live ? 'Pause' : 'Live'; $('btnLive').classList.toggle('sel', !App.view.live); }
 function syncSpanSeg(){ for (const b of $('spanSeg').children){ const s = b.dataset.s; b.classList.toggle('sel', s === 'all' ? App.view.span === 'all' : Math.abs(+s - App.view.span) < 1e-6); } }
 function toggleLive(){ if (App.view.live){ App.view.live = false; App.view.end = App.store ? App.store.tMax() : 0; } else App.view.live = true; syncLiveButton(); App.dirty = true; }
 function zoomTime(deltaY, k = 0.012, lim = 60){
@@ -4301,7 +4289,7 @@ function frame(now){
   if (now - lastSlow > 250){
     lastSlow = now; refreshChannelList(false); evalAlarms(); autoRecordTick(); updateRecUi(); refreshArmUi();
     if (AT.running){ for (const q of tunePanels()) q.refreshAT(); for (const p of tablePanels()) if (p.spec.view === 'coverage' || p.spec.view === 'pending') p.renderGrid(); }
-    if (App.ecuText && $('hud').title !== App.ecuText) $('hud').title = App.ecuText + ' · click for toolbar';
+    if (App.ecuText && $('hud').title !== App.ecuText) $('hud').title = App.ecuText + '. Click to show the toolbar.';
     if (!$('inspector').classList.contains('hidden')){ if (!$('tabFrames').classList.contains('hidden') && App.inspDirty){ App.inspDirty = false; renderFrameList(); } if (!$('tabSchema').classList.contains('hidden')) refreshSchemaLive(); }
   }
 }
@@ -4309,10 +4297,10 @@ function connOptsMenu(anchor){
   const p = openPop(anchor); p.appendChild(el('h4', null, 'Connection'));
   const l1 = el('label', null, 'Baud rate'), sel = el('select');
   [230400, 115200, 460800, 921600, 57600].forEach(b => { const o = el('option', null, String(b)); o.value = b; if (b === ConnOpts.baud) o.selected = true; sel.appendChild(o); }); l1.appendChild(sel); p.appendChild(l1);
-  p.appendChild(el('div', 'hint', 'Ignored over USB; only matters for an RS232 adapter.'));
+  p.appendChild(el('div', 'hint', 'Only used with an RS232 adapter.'));
   const l2 = el('label'), cb = el('input'); cb.type = 'checkbox'; cb.checked = ConnOpts.allPorts; l2.append(el('span', null, 'Show all serial ports'), cb); p.appendChild(l2);
   if (HAS_USB && HAS_SERIAL && !IS_ANDROID){ const l3 = el('label'), c3 = el('input'); c3.type = 'checkbox'; c3.checked = !!ConnOpts.usb; c3.onchange = () => { ConnOpts.usb = c3.checked; try { localStorage.setItem('me442dash.conn', JSON.stringify(ConnOpts)); } catch(e){} };
-    l3.append(el('span', null, 'Use WebUSB instead of the COM port (how phones connect)'), c3); p.appendChild(l3); }
+    l3.append(el('span', null, 'Use WebUSB instead of the COM port'), c3); p.appendChild(l3); }
   const save = () => { ConnOpts.baud = +sel.value; ConnOpts.allPorts = cb.checked; try { localStorage.setItem('me442dash.conn', JSON.stringify(ConnOpts)); } catch(e){} };
   sel.onchange = save; cb.onchange = save;
   const row = el('div', 'row'), choose = el('button', 'primary', 'Choose port…'); choose.onclick = async () => { save(); closePops(); if (Conn.want) await userDisconnect(); userConnect(true); }; row.appendChild(choose); p.appendChild(row);
@@ -4325,9 +4313,9 @@ function viewMenu(anchor){
     { t: 'Rename view…', fn: async () => { const n = await askText('Rename view', App.cur.name); if (n){ App.cur.name = n; saveViews(); syncViewSel(); } } },
     { t: 'New empty view…', fn: async () => { const n = await askText('Name for the new view', 'My view'); if (!n) return; const v = { id: uid(), name: n, cols: 2, panels: [] }; App.views.push(v); saveViews(); switchView(v.id); } },
     '-',
-    ...(isDefault ? [{ t: 'Reset this view to default', fn: () => { const d = clone(DEFAULT_VIEWS.find(v => v.id === App.cur.id)); for (const p of d.panels) p.id = uid(); App.views[App.views.indexOf(App.cur)] = d; saveViews(); switchView(d.id); } }] : []),
+    ...(isDefault ? [{ t: 'Reset this view', fn: () => { const d = clone(DEFAULT_VIEWS.find(v => v.id === App.cur.id)); for (const p of d.panels) p.id = uid(); App.views[App.views.indexOf(App.cur)] = d; saveViews(); switchView(d.id); } }] : []),
     { t: 'Delete this view', dim: true, fn: () => { if (App.views.length <= 1) return; App.views.splice(App.views.indexOf(App.cur), 1); saveViews(); switchView(App.views[0].id); } },
-    { t: 'Restore all default views', dim: true, fn: () => { const custom = App.views.filter(v => !DEFAULT_VIEWS.some(d => d.id === v.id)); App.views = clone(DEFAULT_VIEWS).concat(custom); for (const v of App.views) for (const p of v.panels) p.id = p.id || uid(); saveViews(); switchView(App.cur.id); } },
+    { t: 'Restore the default views', dim: true, fn: () => { const custom = App.views.filter(v => !DEFAULT_VIEWS.some(d => d.id === v.id)); App.views = clone(DEFAULT_VIEWS).concat(custom); for (const v of App.views) for (const p of v.panels) p.id = p.id || uid(); saveViews(); switchView(App.cur.id); } },
     '-',
     { t: 'Export views to a file…', fn: () => exportViews() },
     { t: 'Import views from a file…', fn: () => importViews() },
@@ -4344,25 +4332,25 @@ function editMenu(anchor){
   if (scope === 'plot' && tgt){ const t = tgt.spec.traces.find(t => t.smooth); if (t){ mode = t.smooth.mode; n = t.smooth.n || n; } }
   const row = (label, node) => { const l = el('label', null, label); l.appendChild(node); p.appendChild(l); return l; };
   const segOf = (opts, cur, fn) => { const s = el('div', 'seg'); for (const [v, t] of opts){ const b = el('button', v === cur ? 'sel' : '', t); b.onclick = () => { for (const x of s.children) x.classList.toggle('sel', x === b); fn(v); }; s.appendChild(b); } return s; };
-  p.appendChild(el('div', 'hint', 'Smoothing / window averaging. Right-click a trace to set it for that trace only.'));
+  p.appendChild(el('div', 'hint', 'Smoothing. Right-click a trace to set it for that trace only.'));
   row('Apply to', segOf([['view', 'Whole view'], ['plot', tgt ? 'Highlighted plot' : 'Highlighted plot (none)']], scope, v => { scope = v; editMenu.scope = v; }));
   const amt = el('input'); amt.type = 'number'; amt.step = 'any'; amt.min = 0; amt.value = n; amt.style.width = '70px';
   const amtL = el('label'), amtTxt = el('span'); amtL.append(amtTxt, amt);
-  const sync = () => { amtL.classList.toggle('hidden', mode === 'off'); amtTxt.textContent = mode === 'ema' ? 'Time constant (s)' : 'Window (samples, 10 ≈ 1 s)'; if (mode === 'ema' && +amt.value > 10) amt.value = 0.5; if (mode === 'avg' && +amt.value < 2) amt.value = 5; };
+  const sync = () => { amtL.classList.toggle('hidden', mode === 'off'); amtTxt.textContent = mode === 'ema' ? 'Time constant (s)' : 'Window (samples, about 10 per second)'; if (mode === 'ema' && +amt.value > 10) amt.value = 0.5; if (mode === 'avg' && +amt.value < 2) amt.value = 5; };
   row('Method', segOf([['off', 'Off'], ['avg', 'Window average'], ['ema', 'Exponential']], mode, v => { mode = v; sync(); }));
   p.appendChild(amtL); sync();
   const quick = el('div', 'row');
-  for (const [m, v, t] of [['avg', 3, 'avg 3'], ['avg', 5, 'avg 5'], ['avg', 10, 'avg 10'], ['avg', 25, 'avg 25'], ['ema', 0.3, 'EMA 0.3 s'], ['ema', 1, 'EMA 1 s']]){
+  for (const [m, v, t] of [['avg', 3, 'Avg 3'], ['avg', 5, 'Avg 5'], ['avg', 10, 'Avg 10'], ['avg', 25, 'Avg 25'], ['ema', 0.3, 'EMA 0.3 s'], ['ema', 1, 'EMA 1 s']]){
     const b = el('button', null, t); b.onclick = () => { mode = m; amt.value = v; apply(); }; quick.appendChild(b); }
   p.appendChild(quick);
-  { const l = el('label', null, 'Show the raw trace faintly underneath'), cb = el('input'); cb.type = 'checkbox'; cb.checked = Settings.smoothRaw !== false;
+  { const l = el('label', null, 'Also show the raw trace'), cb = el('input'); cb.type = 'checkbox'; cb.checked = Settings.smoothRaw !== false;
     cb.onchange = () => { Settings.smoothRaw = cb.checked; saveSettings(); redrawStrips(); }; l.appendChild(cb); p.appendChild(l); }
   const apply = () => {
     const sm = mode === 'off' ? null : { mode, n: Math.max(mode === 'ema' ? 0.02 : 2, +amt.value || (mode === 'ema' ? 0.5 : 5)) };
     if (scope === 'plot' && tgt){ for (const t of tgt.spec.traces){ if (sm) t.smooth = Object.assign({}, sm); else t.smooth = { mode: 'off' }; } toast(sm ? `Smoothing on ${tgt.spec.title || 'plot'}: ${sm.mode === 'ema' ? 'EMA ' + sm.n + ' s' : 'window average of ' + sm.n}` : 'Smoothing off for that plot'); }
     else { App.cur.smooth = sm ? Object.assign({ on: true }, sm) : Object.assign({}, App.cur.smooth || { mode: 'avg', n: 5 }, { on: false });
       for (const pp of App.cur.panels) for (const t of pp.traces || []) delete t.smooth;   // whole view: per-trace overrides are cleared
-      toast(sm ? `Smoothing for the whole view: ${sm.mode === 'ema' ? 'EMA ' + sm.n + ' s' : 'window average of ' + sm.n} (S toggles)` : 'Smoothing off'); }
+      toast(sm ? `Smoothing for the whole view: ${sm.mode === 'ema' ? 'EMA ' + sm.n + ' s' : 'window average of ' + sm.n} (S turns it on or off)` : 'Smoothing off'); }
     viewChanged(); redrawStrips(); closePops();
   };
   const ar = el('div', 'row'), ab = el('button', 'primary', 'Apply'); ab.onclick = apply; ar.appendChild(ab); p.appendChild(ar);
@@ -4375,26 +4363,26 @@ function editMenu(anchor){
   mi('Clear per-trace smoothing in this view', () => { for (const t of all()) delete t.smooth; viewChanged(); redrawStrips(); }, true);
   p.appendChild(el('hr'));
   { const on = tgt ? !!tgt.spec.multiAxis : stripPanels().every(q => q.spec.multiAxis);
-    mi((on ? '✓ ' : '') + 'One Y axis per trace — ' + (tgt ? 'highlighted plot' : 'every plot'), () => {
+    mi((on ? '✓ ' : '') + 'One Y axis per trace: ' + (tgt ? 'highlighted plot' : 'every plot'), () => {
       const list = tgt ? [tgt] : stripPanels(); for (const q of list) q.spec.multiAxis = !on; viewChanged(); redrawStrips(); }); }
-  if (tgt) mi('One Y axis per trace — every plot in this view', () => { for (const q of stripPanels()) q.spec.multiAxis = true; viewChanged(); redrawStrips(); }, true);
-  mi('ƒ Maths channels…', openMathEditor);
+  if (tgt) mi('One Y axis per trace: every plot in this view', () => { for (const q of stripPanels()) q.spec.multiAxis = true; viewChanged(); redrawStrips(); }, true);
+  mi('Math channels…', openMathEditor);
   p.appendChild(el('hr'));
-  mi('⚑ Add marker (M)', addMarker);
+  mi('Add marker (M)', addMarker);
   if (App.markers.length){
     const st = App.store, list = el('div', 'row'); list.style.flexWrap = 'wrap';
-    App.markers.forEach((t, k) => { const b = el('button', null, `M${k + 1} · ${fmtTime(t - (st && st.t0 || 0), 0.1)}`); b.title = 'Go to this marker ( [ and ] step through them )'; b.onclick = () => { closePops(); gotoMarker(t); }; list.appendChild(b); });
+    App.markers.forEach((t, k) => { const b = el('button', null, `M${k + 1} · ${fmtTime(t - (st && st.t0 || 0), 0.1)}`); b.title = 'Go to this marker. [ and ] step through the markers.'; b.onclick = () => { closePops(); gotoMarker(t); }; list.appendChild(b); });
     p.appendChild(list);
     mi('Clear markers from the screen', () => { App.markers = []; markersChanged(); }, true);
   }
   p.appendChild(el('hr'));
-  mi(Settings.editMode ? '✓ Done editing layout' : '✎ Edit layout (E)', () => setEditMode(!Settings.editMode));
+  mi(Settings.editMode ? 'Done editing layout' : 'Edit layout (E)', () => setEditMode(!Settings.editMode));
   placePop(p, anchor);
 }
-/* ── Maths channels editor ── */
+/* ── Math channels editor ── */
 function openMathEditor(){
   const body = el('div'), list = el('div'), M = (Settings.math || []).map(m => Object.assign({}, m));
-  body.appendChild(el('div', 'hint', 'New channels computed from others, sample by sample — they appear in the channel list, plots, gauges and logs. Channels go in [brackets]. Smoothing: avg([x], n) = average of the last n samples (10 ≈ 1 s), ema([x], s) = exponential with time constant s. Also deriv(), integ(), delay(x, n), abs min max sqrt pow log exp round clamp(x, lo, hi) iff(cond, a, b), + − × ÷ and comparisons.'));
+  body.appendChild(el('div', 'hint', 'Channels calculated from other channels. They appear in the channel list, plots, gauges and logs. Put channel names in [brackets]. avg([x], n) averages the last n samples (about 10 per second). ema([x], s) is an exponential average with time constant s. Other functions: deriv(), integ(), delay(x, n), abs, min, max, sqrt, pow, log, exp, round, clamp(x, lo, hi), iff(cond, a, b), + − × ÷ and comparisons.'));
   const ex = el('div', 'row'); ex.style.flexWrap = 'wrap';
   for (const [n, e, u] of [['AFR avg 1 s', 'avg([Int. WB AFR], 10)', 'AFR'], ['RPM rate', 'deriv(ema([RPM], 0.2))', 'rpm/s'], ['Lambda', '[Int. WB AFR] / 14.7', 'λ'], ['Boost psi smooth', 'ema([Boost (gauge)], 0.3) * 0.145', 'psi']]){
     const b = el('button', null, '+ ' + n); b.title = e; b.onclick = () => { M.push({ name: n, expr: e, unit: u }); render(); }; ex.appendChild(b); }
@@ -4408,32 +4396,32 @@ function openMathEditor(){
       const x = el('button', 'ghost', '✕'); x.onclick = () => { M.splice(k, 1); render(); };
       const msg = el('div', 'hint'); msg.style.cssText = 'grid-column:1/-1;margin:0';
       const check = () => { m.expr = ex.value; try { const c = compileMath(m.expr), miss = App.store ? c.refs.filter(n => !names.has(n)) : [];
-          msg.textContent = miss.length ? 'Not in the current data: ' + miss.join(', ') : '✓'; msg.style.color = miss.length ? 'var(--warn, #fbb315)' : 'var(--good, #3fcf55)'; }
+          msg.textContent = miss.length ? 'Not in the current data: ' + miss.join(', ') : 'OK'; msg.style.color = miss.length ? 'var(--warn, #fbb315)' : 'var(--good, #3fcf55)'; }
         catch(e){ msg.textContent = e.message; msg.style.color = '#ff4d4f'; } };
       ex.oninput = check; check();
       r.append(nm, ex, un, x, msg); list.appendChild(r); });
-    const add = el('button', null, '＋ New maths channel'); add.onclick = () => { M.push({ name: 'Maths ' + (M.length + 1), expr: '', unit: '' }); render(); }; list.appendChild(add); };
+    const add = el('button', null, 'Add math channel'); add.onclick = () => { M.push({ name: 'Math ' + (M.length + 1), expr: '', unit: '' }); render(); }; list.appendChild(add); };
   render();
   const save = el('button', 'primary', 'Apply'); save.onclick = () => {
     const bad = M.find(m => { if (!m.name || !m.expr) return false; try { compileMath(m.expr); return false; } catch(e){ return true; } });
-    if (bad){ toast(`"${bad.name}" has an error — fix or remove it.`, true); return; }
+    if (bad){ toast(`"${bad.name}" has an error. Fix it or remove it.`, true); return; }
     const clash = M.find(m => m.name && App.store && App.store.chans.some(c => c.name === m.name && !c.derived && !(Settings.math || []).some(o => o.name === m.name)));
-    if (clash){ toast(`"${clash.name}" is already an ECU channel — pick another name.`, true); return; }
-    Settings.math = M.filter(m => m.name && m.expr); saveSettings(); closeModal(); rebuildDerived(); toast('Maths channels updated.');
+    if (clash){ toast(`"${clash.name}" is already an ECU channel. Choose another name.`, true); return; }
+    Settings.math = M.filter(m => m.name && m.expr); saveSettings(); closeModal(); rebuildDerived(); toast('Math channels updated.');
   };
-  openModal('Maths channels', body, [save], true);
+  openModal('Math channels', body, [save], true);
 }
-// From a trace's right-click menu (edit mode): a smoothed copy of the channel as a maths channel, added to the same plot.
+// From a trace's right-click menu (edit mode): a smoothed copy of the channel as a math channel, added to the same plot.
 async function mathSmoothedCopy(tr, panel){
-  const n = await askText('Window average over how many samples? (10 ≈ 1 s)', '10'); if (n === null) return;
+  const n = await askText('Number of samples to average (about 10 per second)', '10'); if (n === null) return;
   const k = Math.max(2, Math.round(+n) || 10), name = `${tr.name} avg${k}`, c = chanOf(tr.name), U = c ? unitFor(c) : { u: '' };
   Settings.math = (Settings.math || []).filter(m => m.name !== name).concat([{ name, expr: `avg([${tr.name}], ${k})`, unit: c && c.kind !== 'other' ? '' : U.u, kind: c && c.kind !== 'other' ? c.kind : undefined }]);
-  saveSettings(); rebuildDerived(); panel.addChannel(name); toast(`Added maths channel "${name}"`);
+  saveSettings(); rebuildDerived(); panel.addChannel(name); toast(`Added math channel "${name}"`);
 }
 function toggleViewSmoothing(){
   const v = App.cur.smooth || { mode: 'avg', n: 5, on: false };
   v.on = v.on === false || !App.cur.smooth; if (!v.mode || v.mode === 'off'){ v.mode = 'avg'; v.n = 5; } App.cur.smooth = v;
-  viewChanged(); redrawStrips(); toast(v.on ? `Smoothing on: ${v.mode === 'ema' ? 'EMA ' + v.n + ' s' : 'window average of ' + v.n} (Edit ▾ to change)` : 'Smoothing off');
+  viewChanged(); redrawStrips(); toast(v.on ? `Smoothing on: ${v.mode === 'ema' ? 'EMA ' + v.n + ' s' : 'window average of ' + v.n} (change it in the Edit menu)` : 'Smoothing off');
 }
 async function exportViews(){
   const blob = new Blob([JSON.stringify({ app: 'Tooner Stoodio', version: 2, views: App.views, settings: { scales: Settings.scales, alarms: Settings.alarms, stateLabels: Settings.stateLabels } }, (k, v) => v === Infinity ? 1e99 : v, 1)], { type: 'application/json' });
@@ -4451,16 +4439,16 @@ function importViews(){
 function addPanelMenu(anchor){
   const cols = App.cur.cols;
   menuPop(anchor, 'Add panel', [
-    { t: '📈 Time plot', fn: () => addPanel(TP('New plot', [])) },
-    { t: '▦ 2D map (X × Y → Z)', fn: () => addPanel(MP('New map', 'Ign. Adv. Final')) },
-    { t: '⬚ 3D plot', fn: () => addPanel({ type: '3d', title: 'New 3D', x: 'RPM', y: 'MAP', z: 'Ign. Adv. Final', mode: 'points', span: Math.min(2, cols), h: 440 }) },
-    { t: '◉ Gauges', fn: () => addPanel({ type: 'gauges', title: 'Gauges', span: cols, h: 128, tiles: ['RPM', 'MAP', 'Coolant Temp.'] }, true) },
+    { t: 'Time plot', fn: () => addPanel(TP('New plot', [])) },
+    { t: '2D map (Z over X and Y)', fn: () => addPanel(MP('New map', 'Ign. Adv. Final')) },
+    { t: '3D plot', fn: () => addPanel({ type: '3d', title: 'New 3D', x: 'RPM', y: 'MAP', z: 'Ign. Adv. Final', mode: 'points', span: Math.min(2, cols), h: 440 }) },
+    { t: 'Gauges', fn: () => addPanel({ type: 'gauges', title: 'Gauges', span: cols, h: 128, tiles: ['RPM', 'MAP', 'Coolant Temp.'] }, true) },
     '-',
-    { t: '▤ ECU table: VE', fn: () => addPanel({ type: 'table', role: 've', span: 1, h: 430 }) },
-    { t: '▤ ECU table: ignition', fn: () => addPanel({ type: 'table', role: 'ign', span: 1, h: 430 }) },
-    { t: '▤ ECU table: AFR target', fn: () => addPanel({ type: 'table', role: 'afr', span: 1, h: 430 }) },
-    { t: '▤ ECU table: other…', fn: async () => { const id = await pickTable(); if (id) addPanel({ type: 'table', tableId: id, role: null, span: 1, h: 430, edit: true }); } },
-    { t: '⚙ Tuning panel (autotune)', fn: () => addPanel({ type: 'tune', title: 'Tuning', span: 1, h: 500 }) },
+    { t: 'ECU table: VE', fn: () => addPanel({ type: 'table', role: 've', span: 1, h: 430 }) },
+    { t: 'ECU table: ignition', fn: () => addPanel({ type: 'table', role: 'ign', span: 1, h: 430 }) },
+    { t: 'ECU table: AFR target', fn: () => addPanel({ type: 'table', role: 'afr', span: 1, h: 430 }) },
+    { t: 'ECU table: other…', fn: async () => { const id = await pickTable(); if (id) addPanel({ type: 'table', tableId: id, role: null, span: 1, h: 430, edit: true }); } },
+    { t: 'Tuning panel (autotune)', fn: () => addPanel({ type: 'tune', title: 'Tuning', span: 1, h: 500 }) },
   ]);
 }
 
