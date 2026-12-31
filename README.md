@@ -4,6 +4,11 @@ Live data display, logger and tuning tool for **Motorsport Electronics ME442** E
 
 **App:** https://cknight10010.github.io/tooner-stoodio/
 
+## Download
+- **Android phone:** open the app link in Chrome and choose **⋮ › Install app**. It works without a signal after that. To have it open when the ECU is plugged in, also install the [Android helper](https://github.com/cknight10010/tooner-stoodio/releases/latest/download/Tooner-Stoodio.apk) (see the end of this page).
+- **Windows, Mac or Linux:** open the app link in Chrome or Edge and press **Install app** on the start screen. Installed copies update by themselves.
+- **One file:** [Tooner-Stoodio.html](https://github.com/cknight10010/tooner-stoodio/releases/latest/download/Tooner-Stoodio.html). Download it and open it in Chrome or Edge. It doesn't update by itself.
+
 ## Connecting
 - **Computer:** open the link in Chrome or Edge, plug in the ECU's USB and click **Connect** once to allow it. After that it connects when the ECU is plugged in. Close MEITE first (only one program can use the port).
 - **Android phone:** open the link in Chrome, tap **⋮ › Install app**, then plug the ECU into the phone with a USB-C OTG cable/adapter and tap **Connect** once to allow it.

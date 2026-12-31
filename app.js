@@ -276,12 +276,13 @@ function traceSmooth(tr){ const v = App.cur && App.cur.smooth; return tr.smooth 
 const storeCapacity = n =>Math.max(20000, Math.min(200000, Math.floor(12e6 / Math.max(1, n))));
 
 // ── Settings (persisted) ────────────────────────────────────────────────────
-const PALETTE = ['#4a9fe0','#e8613c','#35cfc4','#d9b23c','#ff8fb8','#8fd14f','#b99cff','#e6e6e6'];   // starts with crossknight.ai's two chart colors; no pure red, that is the limit color
-const OLD_PALETTE_MAP = {};   // colors of the two earlier palettes -> the same slot in PALETTE
-for (const old of [['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'], ['#4da3ff','#ff8c1a','#2ee6b6','#ffd60a','#ff5ca8','#7ddc1f','#b18cff','#ff5252']])
+// crossknight.ai's pastels, blue then red, plus a deeper blue to make eight. No orange. The strong red (limits, critical) is never a trace color.
+const PALETTE = ['#8ec3f9','#f4959d','#a2e7e0','#f5eb9c','#6c8ff0','#80cd8b','#bf9ce5','#ffffff'];
+const OLD_PALETTE_MAP = { '#ffab91': PALETTE[1], '#ffb000': PALETTE[3], '#fbb315': PALETTE[3] };   // colors of the earlier palettes -> the same slot in PALETTE
+for (const old of [['#4a9fe0','#e8613c','#35cfc4','#d9b23c','#ff8fb8','#8fd14f','#b99cff','#e6e6e6'], ['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'], ['#4da3ff','#ff8c1a','#2ee6b6','#ffd60a','#ff5ca8','#7ddc1f','#b18cff','#ff5252']])
   old.forEach((c, i) => { OLD_PALETTE_MAP[c] = PALETTE[i]; });
-const SWATCHES = [...PALETTE, '#ffffff','#9a9a9a','#00e5ff','#c6ff00','#ff3df2','#ffab91','#8c9eff','#69f0ae'];
-const STATUS_COLORS = { good: '#3fcf55', warning: '#fbb315', critical: '#ff4d4f', cold: '#5aa9ff', none: null };
+const SWATCHES = [...PALETTE, '#70a9e4','#e77d86','#6fc6c0','#e6d271','#a3a2b1','#65b775','#ac88d4','#7d7d86'];   // second row: the site's deeper versions
+const STATUS_COLORS = { good: '#80cd8b', warning: '#f5eb9c', critical: '#ff5364', cold: '#8ec3f9', none: null };
 // Color scales: per channel, ordered segments; each covers values up to `max` (SI units).
 const DEFAULT_SCALES = {
   'RPM':              [{max:6500,c:'none',l:''},{max:7000,c:'warning',l:'High rpm'},{max:Infinity,c:'critical',l:'Redline'}],
@@ -1143,15 +1144,17 @@ let FONT = null; const font = (px = 11) => (FONT || (FONT = getComputedStyle(doc
 const RPM_BINS = [500,800,1400,1800,2000,2600,3100,3700,4300,4900,5400,6000,6500,7000,7200,7500];
 const LOAD_BINS = [25,35,40,45,55,67,80,90,100,115,130,145,160,175,190,205];
 const TPS_BINS = [0,2,5,10,15,20,30,40,50,60,70,80,90,100];
-// Drawn from 25 % up: the darkest quarter cannot be told from the black background.
-const VIRIDIS = [[68,1,84],[72,40,120],[62,74,137],[49,104,142],[38,130,142],[31,158,137],[53,183,121],[110,206,88],[181,222,43],[253,231,37]];
+// Map colors, low to high: the site's pastels from a deep blue to yellow. Each step is lighter than the last. It stops at
+// yellow because going on to red would pass through orange, and red is kept for problems.
+const MAP_RAMP = ['#5a5fb0','#6f93dc','#7fbfe0','#86d3bd','#a9dd9c','#f5eb9c'], MAP_RGB = MAP_RAMP.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
 function cmapRGB(t, diverging){
   if (!isFinite(t)) return [80, 80, 80];
   t = Math.max(0, Math.min(1, t));
-  if (diverging){ const A = [56,120,220], M = [96,99,106], B = [226,72,72]; const [p, q, u] = t < 0.5 ? [A, M, t * 2] : [M, B, (t - 0.5) * 2]; return p.map((v, i) => Math.round(v + (q[i] - v) * u)); }
-  const x = (0.25 + 0.75 * t) * (VIRIDIS.length - 1), i = Math.min(VIRIDIS.length - 2, Math.floor(x)), u = x - i;
-  return VIRIDIS[i].map((v, k) => Math.round(v + (VIRIDIS[i + 1][k] - v) * u));
+  if (diverging){ const A = [142,195,249], M = [74,74,88], B = [244,149,157]; const [p, q, u] = t < 0.5 ? [A, M, t * 2] : [M, B, (t - 0.5) * 2]; return p.map((v, i) => Math.round(v + (q[i] - v) * u)); }
+  const x = t * (MAP_RGB.length - 1), i = Math.min(MAP_RGB.length - 2, Math.floor(x)), u = x - i;
+  return MAP_RGB[i].map((v, k) => Math.round(v + (MAP_RGB[i + 1][k] - v) * u));
 }
+const CARD_RGB = [22, 22, 29];   // --surface-1
 const rgb = a => `rgb(${a[0]},${a[1]},${a[2]})`;
 // black or white text, whichever has more contrast on this cell color (WCAG luminance; the two are equal at 0.179)
 const lum = a => { const [r, g, b] = a.map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -1561,11 +1564,11 @@ class StripPanel extends Panel {
       }
     }
     // grid + y labels
-    const axColor = side => { const on = series.filter(S => S.side === side); return on.length ? on[0].tr.color : '#9a9a9a'; };
+    const axColor = side => { const on = series.filter(S => S.side === side); return on.length ? on[0].tr.color : '#a3a2b1'; };
     const ticks = (r, Y, x, align, col, grid) => {
       const step = niceStep(r[1] - r[0], Math.max(2, Math.floor(ph / 30))), dec = Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
       ctx.textAlign = align;
-      if (grid){ ctx.strokeStyle = '#1f1f1f'; ctx.lineWidth = 1; ctx.beginPath();
+      if (grid){ ctx.strokeStyle = '#2a2a34'; ctx.lineWidth = 1; ctx.beginPath();
         for (let v = Math.ceil(r[0] / step) * step; v <= r[1] + 1e-9; v += step){ const y = Math.round(Y(v)) + 0.5; if (y < top - 1 || y > top + ph + 1) continue; ctx.moveTo(Lg, y); ctx.lineTo(W - Rg, y); }
         ctx.stroke(); }
       ctx.fillStyle = col;
@@ -1591,16 +1594,16 @@ class StripPanel extends Panel {
       if (series.some(S => S.side === 'L')) unitTitle('L'); if (RR) unitTitle('R');
     }
     const nHidden = s.traces.filter(t => t.hidden && (!App.store || chanOf(t.name))).length;
-    if (nHidden){ ctx.font = font(10.5); ctx.textAlign = 'center'; ctx.fillStyle = '#9a9a9a'; ctx.fillText(`${nHidden} hidden`, Lg + pw / 2, 9); ctx.font = font(11); }
+    if (nHidden){ ctx.font = font(10.5); ctx.textAlign = 'center'; ctx.fillStyle = '#a3a2b1'; ctx.fillText(`${nHidden} hidden`, Lg + pw / 2, 9); ctx.font = font(11); }
     ctx.textBaseline = 'middle';
     // time grid + labels
     const tstep = niceTimeStep(t1 - t0, pw / 80), base = st && st.t0 !== null ? st.t0 : 0;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.strokeStyle = '#1f1f1f'; ctx.beginPath();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.strokeStyle = '#2a2a34'; ctx.beginPath();
     for (let t = Math.ceil((t0 - base) / tstep) * tstep + base; t <= t1 + 1e-9; t += tstep){ const x = Math.round(Lg + (t - t0) * sx) + 0.5; ctx.moveTo(x, top); ctx.lineTo(x, top + ph); }
-    ctx.stroke(); ctx.fillStyle = '#9a9a9a';
+    ctx.stroke(); ctx.fillStyle = '#a3a2b1';
     for (let t = Math.ceil((t0 - base) / tstep) * tstep + base; t <= t1 + 1e-9; t += tstep){ const x = Math.round(Lg + (t - t0) * sx) + 0.5; ctx.fillText(fmtTime(t - base, tstep), x, H - 3); }
-    ctx.strokeStyle = '#3a3a3a'; ctx.beginPath(); ctx.moveTo(Lg, top + ph + 0.5); ctx.lineTo(W - Rg, top + ph + 0.5); ctx.stroke();
-    // markers (M key): dotted amber lines with their number
+    ctx.strokeStyle = '#3d3d4a'; ctx.beginPath(); ctx.moveTo(Lg, top + ph + 0.5); ctx.lineTo(W - Rg, top + ph + 0.5); ctx.stroke();
+    // markers (M key): dotted white lines with their number
     if (App.markers && App.markers.length){
       ctx.save(); ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1; ctx.font = font(10.5); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       App.markers.forEach((mt, k) => { if (mt < t0 || mt > t1) return; const x = Math.round(Lg + (mt - t0) * sx) + 0.5;
@@ -1651,8 +1654,8 @@ class StripPanel extends Panel {
       const Y = S.Y;
       for (const k of ['limHi', 'limLo']){ if (!isFinite(S.tr[k])) continue; const yl = Y(S.U.f(S.tr[k]));
         ctx.save(); ctx.beginPath(); if (k === 'limHi') ctx.rect(Lg, top - 2, pw, Math.max(0, yl - top + 2)); else ctx.rect(Lg, yl, pw, Math.max(0, top + ph + 2 - yl)); ctx.clip();
-        if (!P.fill){ ctx.globalAlpha = 0.4; paint(P, '#ff3b3b', 6); ctx.globalAlpha = 1; }   // wide halo: red must stand out on an orange trace too
-        paint(P, '#ff3b3b', smoothed ? 2.4 : 2); ctx.restore(); }
+        if (!P.fill){ ctx.globalAlpha = 0.4; paint(P, '#ff3346', 6); ctx.globalAlpha = 1; }   // wide halo: the limit red must stand out on the pastel red trace too
+        paint(P, '#ff3346', smoothed ? 2.4 : 2); ctx.restore(); }
       if (showDots){ ctx.fillStyle = S.tr.color; ctx.beginPath(); const Yd = Y, f = S.U.f, b = S.d.buf;
         for (let i = i0; i <= i1; i++){ const p = st.phys(i), v = f(b[p]); if (v !== v) continue; const x = Lg + (st.t[p] - t0) * sx, y = Yd(v); ctx.rect(x - 1.3, y - 1.3, 2.6, 2.6); }
         ctx.fill(); }
@@ -1664,11 +1667,11 @@ class StripPanel extends Panel {
     const key = `${this.stamp}|${App.cursorT}|${bx}`; if (key === this.ovKey) return; this.ovKey = key;
     const [ctx, W, H] = sizeCanvas(this.ov); ctx.clearRect(0, 0, W, H);
     const g = this.geom; if (!g || !st || !st.n) return;
-    if (bx){ const a = g.L + (App.box.start - g.t0) * g.sx, b = g.L + (App.box.cur - g.t0) * g.sx; ctx.fillStyle = 'rgba(51,140,237,.15)'; ctx.fillRect(Math.min(a, b), g.top, Math.abs(b - a), g.ph); }
+    if (bx){ const a = g.L + (App.box.start - g.t0) * g.sx, b = g.L + (App.box.cur - g.t0) * g.sx; ctx.fillStyle = 'rgba(142,195,249,.18)'; ctx.fillRect(Math.min(a, b), g.top, Math.abs(b - a), g.ph); }
     const tc = App.cursorT;
     if (tc === null || tc < g.t0 || tc > g.t1) return;
     const cx = g.L + (tc - g.t0) * g.sx;
-    ctx.strokeStyle = '#9a9a9a'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, g.top); ctx.lineTo(Math.round(cx) + 0.5, g.top + g.ph); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#a3a2b1'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, g.top); ctx.lineTo(Math.round(cx) + 0.5, g.top + g.ph); ctx.stroke(); ctx.setLineDash([]);
     for (const S of this.series || []){ const v = S.U.f(st.valueAt(S.d, tc)); if (!isFinite(v)) continue; const Y = S.Y; if (!Y) continue; const y = Y(v); if (y < g.top - 2 || y > g.top + g.ph + 2) continue;
       ctx.beginPath(); ctx.arc(cx, y, 4, 0, Math.PI * 2); ctx.fillStyle = S.tr.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); }
   }
@@ -1814,7 +1817,7 @@ class MapPanel extends Panel {
     const st = App.store, s = this.spec, [ctx, W, H] = sizeCanvas(this.cv); ctx.clearRect(0, 0, W, H);
     const cx = chanOf(s.x), cy = chanOf(s.y), cz = s.z ? chanOf(s.z) : null;
     ctx.font = font(11);
-    if (!st || !cx || !cy){ ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : `Choose channels for X and Y${!cx ? ' (' + s.x + ' not in the data)' : !cy ? ' (' + s.y + ' not in the data)' : ''}`, W / 2, H / 2); return; }
+    if (!st || !cx || !cy){ ctx.fillStyle = '#a3a2b1'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : `Choose channels for X and Y${!cx ? ' (' + s.x + ' not in the data)' : !cy ? ' (' + s.y + ' not in the data)' : ''}`, W / 2, H / 2); return; }
     if (s.mode === 'grid' && cz) this.drawGrid(ctx, W, H, st, cx, cy, cz);
     else this.drawScatter(ctx, W, H, st, cx, cy, cz);
   }
@@ -1832,17 +1835,18 @@ class MapPanel extends Panel {
       const y = Tg + (ny - 1 - j) * chh;
       for (let i = 0; i < nx; i++){
         const k = j * nx + i, x = Lg + i * cw;
-        if (!B.cnt[k]){ ctx.fillStyle = '#141414'; ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1); continue; }
-        const v = UZ.f(B.sum[k] / B.cnt[k]), c = cmapRGB((v - zmin) / (zmax - zmin || 1), div);
-        ctx.globalAlpha = B.cnt[k] < 3 ? 0.55 : 1; ctx.fillStyle = rgb(c); ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1); ctx.globalAlpha = 1;
+        if (!B.cnt[k]){ ctx.fillStyle = '#1f1f28'; ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1); continue; }
+        const v = UZ.f(B.sum[k] / B.cnt[k]), full = cmapRGB((v - zmin) / (zmax - zmin || 1), div);
+        const c = B.cnt[k] < 3 ? full.map((q, n) => Math.round(q * 0.55 + CARD_RGB[n] * 0.45)) : full;   // faded = mixed with the panel color, so the text color below fits it
+        ctx.fillStyle = rgb(c); ctx.fillRect(x + 0.5, y + 0.5, cw - 1, chh - 1);
         if (showTxt){ ctx.fillStyle = lum(c) > 0.179 ? '#000' : '#fff'; ctx.fillText(fmtNum(v, UZ.d ?? 1, cz.kind), x + cw / 2, y + chh / 2 + 0.5); }
       }
     }
-    ctx.font = font(10.5); ctx.fillStyle = '#9a9a9a';
+    ctx.font = font(10.5); ctx.fillStyle = '#a3a2b1';
     const xEvery = Math.max(1, Math.ceil(34 / cw)), yEvery = Math.max(1, Math.ceil(14 / chh));
     ctx.textAlign = 'center'; for (let i = 0; i < nx; i += xEvery) ctx.fillText(fmtNum(UX.f(xb[i]), UX.d ?? 0), Lg + i * cw + cw / 2, H - Bg + 10);
     ctx.textAlign = 'right'; for (let j = 0; j < ny; j += yEvery) ctx.fillText(fmtNum(UY.f(yb[j]), UY.d ?? 0), Lg - 5, Tg + (ny - 1 - j) * chh + chh / 2);
-    ctx.save(); ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'left'; ctx.fillText(`${cy.name}${UY.u ? ' (' + UY.u + ')' : ''} ↑   ${cx.name}${UX.u ? ' (' + UX.u + ')' : ''} →   cell = average ${cz.name}${UZ.u ? ' (' + UZ.u + ')' : ''} · faded = under 3 samples`, 4, H - 3); ctx.restore();
+    ctx.save(); ctx.fillStyle = '#a3a2b1'; ctx.textAlign = 'left'; ctx.fillText(`${cy.name}${UY.u ? ' (' + UY.u + ')' : ''} ↑   ${cx.name}${UX.u ? ' (' + UX.u + ')' : ''} →   cell = average ${cz.name}${UZ.u ? ' (' + UZ.u + ')' : ''} · faded = under 3 samples`, 4, H - 3); ctx.restore();
     // live operating point + trail and the hover read-out are drawn on the overlay
     this.trailPos = (xv, yv) => [Lg + (fracIdx(xb, xv) + 0.5) * cw, Tg + (ny - 1 - fracIdx(yb, yv) + 0.5) * chh];
     this.gridInfo = { Lg, Tg, cw, chh, nx, ny, xb, yb, UX, UY, UZ, cx, cy, cz, B };
@@ -1855,7 +1859,7 @@ class MapPanel extends Panel {
       for (let i = i0 + 1; i <= i1; i++){ const p0 = st.phys(i - 1), p1 = st.phys(i), a = pos(cx.buf[p0], cy.buf[p0]), b = pos(cx.buf[p1], cy.buf[p1]);
         ctx.strokeStyle = `rgba(255,255,255,${0.15 + 0.75 * (i - i0) / (i1 - i0)})`; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); } }
     const p = st.phys(i1), [x, y] = pos(cx.buf[p], cy.buf[p]);
-    if (isFinite(x) && isFinite(y)){ ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ff3b3b'; ctx.stroke(); }
+    if (isFinite(x) && isFinite(y)){ ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ff3346'; ctx.stroke(); }
   }
   drawScatter(ctx, W, H, st, cx, cy, cz){
     const UX = unitFor(cx), UY = unitFor(cy), UZ = cz ? unitFor(cz) : null, s = this.spec;
@@ -1870,12 +1874,12 @@ class MapPanel extends Panel {
     const div = cz && isDiverging(cz); if (div){ const m = Math.max(Math.abs(zl), Math.abs(zh), 1e-6); zl = -m; zh = m; }
     const Lg = 46, Bg = 30, Tg = 6, Rg = cz ? 54 : 8, pw = W - Lg - Rg, ph = H - Tg - Bg;
     const X = v => Lg + (UX.f(v) - xl) / (xh - xl) * pw, Y = v => Tg + (yh - UY.f(v)) / (yh - yl) * ph;
-    ctx.font = font(10.5); ctx.fillStyle = '#9a9a9a'; ctx.strokeStyle = '#1f1f1f';
+    ctx.font = font(10.5); ctx.fillStyle = '#a3a2b1'; ctx.strokeStyle = '#2a2a34';
     const xs = niceStep(xh - xl, pw / 70), ys = niceStep(yh - yl, ph / 28);
     const dx = Math.max(0, -Math.floor(Math.log10(xs) + 1e-9)), dy = Math.max(0, -Math.floor(Math.log10(ys) + 1e-9));
     ctx.textAlign = 'center'; for (let v = Math.ceil(xl / xs) * xs; v <= xh; v += xs){ const x = Lg + (v - xl) / (xh - xl) * pw; ctx.beginPath(); ctx.moveTo(x, Tg); ctx.lineTo(x, Tg + ph); ctx.stroke(); ctx.fillText(v.toFixed(dx), x, Tg + ph + 12); }
     ctx.textAlign = 'right'; for (let v = Math.ceil(yl / ys) * ys; v <= yh; v += ys){ const y = Tg + (yh - v) / (yh - yl) * ph; ctx.beginPath(); ctx.moveTo(Lg, y); ctx.lineTo(Lg + pw, y); ctx.stroke(); ctx.fillText(v.toFixed(dy), Lg - 4, y + 3); }
-    ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'center'; ctx.fillText(`${cx.name}${UX.u ? ' (' + UX.u + ')' : ''}`, Lg + pw / 2, H - 3);
+    ctx.fillStyle = '#a3a2b1'; ctx.textAlign = 'center'; ctx.fillText(`${cx.name}${UX.u ? ' (' + UX.u + ')' : ''}`, Lg + pw / 2, H - 3);
     ctx.save(); ctx.translate(10, Tg + ph / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(`${cy.name}${UY.u ? ' (' + UY.u + ')' : ''}`, 0, 0); ctx.restore();
     { const n = Math.ceil((i1 - i0 + 1) / stride) + 1, xs = new Float32Array(n), ys = new Float32Array(n), fs = cz ? new Float32Array(n) : null; let m = 0;
       for (let i = i0; i <= i1; i += stride){ const p = st.phys(i), xv = cx.buf[p], yv = cy.buf[p]; if (xv !== xv || yv !== yv) continue;
@@ -1883,8 +1887,8 @@ class MapPanel extends Panel {
       drawBuckets(ctx, xs, ys, fs, m, 2.5, div); }
     if (cz){ // color bar
       for (let k = 0; k < ph; k++){ ctx.fillStyle = rgb(cmapRGB(1 - k / ph, div)); ctx.fillRect(W - Rg + 8, Tg + k, 10, 1.2); }
-      ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'left'; ctx.fillText(fmtNum(zh, UZ.d), W - Rg + 21, Tg + 8); ctx.fillText(fmtNum(zl, UZ.d), W - Rg + 21, Tg + ph);
-      ctx.save(); ctx.translate(W - 4, Tg + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = '#9a9a9a'; ctx.fillText(cz.name, 0, 0); ctx.restore(); }
+      ctx.fillStyle = '#a3a2b1'; ctx.textAlign = 'left'; ctx.fillText(fmtNum(zh, UZ.d), W - Rg + 21, Tg + 8); ctx.fillText(fmtNum(zl, UZ.d), W - Rg + 21, Tg + ph);
+      ctx.save(); ctx.translate(W - 4, Tg + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = '#a3a2b1'; ctx.fillText(cz.name, 0, 0); ctx.restore(); }
     this.trailPos = (xv, yv) => [X(xv), Y(yv)];
   }
 }
@@ -1910,7 +1914,7 @@ class Plot3DPanel extends MapPanel {
     this.baseStamp++; this.P3 = null;
     const st = App.store, s = this.spec, [ctx, W, H] = sizeCanvas(this.cv); ctx.clearRect(0, 0, W, H);
     const cx = chanOf(s.x), cy = chanOf(s.y), cz = chanOf(s.z); ctx.font = font(11);
-    if (!st || !cx || !cy || !cz){ ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : 'Choose X, Y and Z channels that are in the data', W / 2, H / 2); return; }
+    if (!st || !cx || !cy || !cz){ ctx.fillStyle = '#a3a2b1'; ctx.textAlign = 'center'; ctx.fillText(!st ? 'No data yet' : 'Choose X, Y and Z channels that are in the data', W / 2, H / 2); return; }
     const UX = unitFor(cx), UY = unitFor(cy), UZ = unitFor(cz), cc = s.mode === 'points' && s.c ? chanOf(s.c) : null, UC = cc ? unitFor(cc) : null;
     let i0 = 0, i1 = st.n - 1; if (s.src === 'window'){ const [t0, t1] = viewRange(); i0 = Math.max(0, st.lowerBound(t0)); i1 = Math.min(st.n - 1, st.lowerBound(t1)); }
     const stride = Math.max(1, Math.floor((i1 - i0 + 1) / 12000));
@@ -1928,13 +1932,13 @@ class Plot3DPanel extends MapPanel {
     const N = (v, a) => (v - R[a][0]) / (R[a][1] - R[a][0]) * 2 - 1;
     // box + axis labels
     const corners = []; for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) corners.push([x, y, z]);
-    ctx.strokeStyle = '#3a3a3a'; ctx.lineWidth = 1;
+    ctx.strokeStyle = '#3d3d4a'; ctx.lineWidth = 1;
     for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++){ const d = corners[a].reduce((n, v, k) => n + (v !== corners[b][k] ? 1 : 0), 0); if (d !== 1) continue;
       const p = proj(...corners[a]), q = proj(...corners[b]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
-    ctx.fillStyle = '#9a9a9a'; ctx.font = font(10.5); ctx.textAlign = 'center';
+    ctx.fillStyle = '#a3a2b1'; ctx.font = font(10.5); ctx.textAlign = 'center';
     const axisTicks = (a, mk, label, U) => { const st2 = niceStep(R[a][1] - R[a][0], 4);
       const dd = Math.max(0, Math.min(3, -Math.floor(Math.log10(st2) + 1e-9))); for (let v = Math.ceil(R[a][0] / st2) * st2; v <= R[a][1] + 1e-9; v += st2){ const p = proj(...mk(N(v, a))); ctx.fillText(v.toFixed(dd), p[0], p[1]); }
-      const p = proj(...mk(1.28)); ctx.fillStyle = '#c9c9c9'; ctx.fillText(label + (U.u ? ' (' + U.u + ')' : ''), p[0], p[1]); ctx.fillStyle = '#9a9a9a'; };
+      const p = proj(...mk(1.28)); ctx.fillStyle = '#cfcfd8'; ctx.fillText(label + (U.u ? ' (' + U.u + ')' : ''), p[0], p[1]); ctx.fillStyle = '#a3a2b1'; };
     axisTicks(0, n => [n, -1.12, -1], cx.name, UX); axisTicks(1, n => [-1.12, n, -1], cy.name, UY); axisTicks(2, n => [-1.1, -1.1, n], cz.name, UZ);
     const div = isDiverging(cc || cz);
     if (s.mode === 'surface'){
@@ -1961,7 +1965,7 @@ class Plot3DPanel extends MapPanel {
         const q = proj(N(xv, 0), N(yv, 1), N(zv, 2)); xs[m] = q[0]; ys[m] = q[1]; fs[m] = ((cc ? UC.f(cc.buf[p]) : zv) - cl) / cr; m++; }
       drawBuckets(ctx, xs, ys, fs, m, 2.4, div);
     }
-    ctx.fillStyle = '#9a9a9a'; ctx.textAlign = 'left'; ctx.fillText('Drag to rotate, scroll to zoom, double-click to reset', 6, H - 6);
+    ctx.fillStyle = '#a3a2b1'; ctx.textAlign = 'left'; ctx.fillText('Drag to rotate, scroll to zoom, double-click to reset', 6, H - 6);
     this.P3 = i => { const p = st.phys(i); return proj(N(UX.f(cx.buf[p]), 0), N(UY.f(cy.buf[p]), 1), N(UZ.f(cz.buf[p]), 2)); };   // live point + trail, on the overlay
   }
   drawOv(){
@@ -1969,7 +1973,7 @@ class Plot3DPanel extends MapPanel {
     const st = App.store, P = this.P3; if (!st || !st.n || !P) return;
     const tEnd = App.cursorT !== null ? App.cursorT : st.tMax(), [a0, a1] = trailPoints(st, tEnd, Math.max(0.01, this.spec.trail));
     ctx.lineWidth = 2; for (let i = a0 + 1; i <= a1; i++){ const a = P(i - 1), b = P(i); ctx.strokeStyle = `rgba(255,255,255,${0.2 + 0.7 * (i - a0) / (a1 - a0)})`; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
-    const h = P(a1); if (isFinite(h[0])){ ctx.beginPath(); ctx.arc(h[0], h[1], 6, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ff3b3b'; ctx.stroke(); }
+    const h = P(a1); if (isFinite(h[0])){ ctx.beginPath(); ctx.arc(h[0], h[1], 6, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ff3346'; ctx.stroke(); }
   }
 }
 panelTypes['3d'] = Plot3DPanel;
@@ -2021,23 +2025,23 @@ function drawSpark(cv, c, f, i0, lo, hi, color){
 }
 
 /* ── Cluster: a motorsport-style analog dash ─────────────────────────────────
-   Shift-light bar across the top; a large analog tach (thin ring, white numerals, orange needle, amber and red zones
+   Shift-light bar across the top; a large analog tach (thin ring, white numerals, pastel red needle, yellow and red zones
    up to the redline from Settings › Vehicle) with gear and speed; three dials on each side (bands from Settings › Color
    scales where the channel has one); boxes for acceleration, torque and power along the bottom (15 s peaks).
-   Drawn flat in the crossknight.ai style: black, white, one grey. Other colors only mark ranges and warnings.
+   Drawn flat in crossknight.ai's colors. Green, yellow, strong red and blue only mark ranges and warnings.
    The dial faces are drawn once into an off-screen layer; each frame only needles, digits and lights are drawn. */
-const CL = { bg: '#000', ink: '#fff', dim: '#9a9a9a', line: '#3a3a3a', off: '#1f1f1f', needle: '#e8613c', amber: '#ffb000',
-  good: '#43c25a', warn: '#fbb315', bad: '#ff3b30', cold: '#5aa9ff', plus: '#4a9fe0', minus: '#e8613c' };
+const CL = { bg: '#000', card: '#16161d', torque: '#bf9ce5', power: '#a2e7e0', ink: '#fff', dim: '#a3a2b1', line: '#3d3d4a', off: '#2a2a34', needle: '#f4959d',
+  good: '#80cd8b', warn: '#f5eb9c', bad: '#ff5364', cold: '#8ec3f9', plus: '#8ec3f9', minus: '#f4959d' };
 const SIDE_A0 = Math.PI * 5 / 6, SIDE_SW = Math.PI * 4 / 3;   // side dials sweep 240°, leaving room for the readout
 const CL_DPR = 2;
 const CL_FONT = 'Helvetica, Arial, sans-serif';
 const CLUSTER_GAUGES = {   // min / max / bands in ECU units; a channel with a color scale uses that instead of these bands
-  map:    { names: ['MAP'], label: 'MAP', min: 0, max: 250, dec: 1, bands: [[100, 190, CL.good, 0.8], [190, 210, CL.warn], [210, 250, CL.bad]] },
-  afr:    { names: ['Int. WB AFR'], label: 'AFR', min: 10, max: 20, dec: 1, bands: [[10, 11, CL.warn], [11, 15.5, CL.good, 0.8], [15.5, 16.5, CL.warn], [16.5, 20, CL.bad]] },
+  map:    { names: ['MAP'], label: 'MAP', min: 0, max: 250, dec: 1, bands: [[100, 190, CL.good], [190, 210, CL.warn], [210, 250, CL.bad]] },
+  afr:    { names: ['Int. WB AFR'], label: 'AFR', min: 10, max: 20, dec: 1, bands: [[10, 11, CL.warn], [11, 15.5, CL.good], [15.5, 16.5, CL.warn], [16.5, 20, CL.bad]] },
   timing: { names: ['Ign. Adv. Final'], label: 'Timing', min: -10, max: 50, dec: 0, bands: [] },
-  iat:    { names: ['Intake Air Temp.'], label: 'Air temp', min: -10, max: 90, dec: 0, bands: [[-10, 50, CL.good, 0.8], [50, 65.6, CL.warn], [65.6, 90, CL.bad]] },
-  clt:    { names: ['Coolant Temp.'], label: 'Coolant', min: 40, max: 120, dec: 0, bands: [[40, 82.2, CL.cold], [82.2, 98.9, CL.good, 0.8], [98.9, 104.4, CL.warn], [104.4, 120, CL.bad]] },
-  batt:   { names: ['Battery Voltage'], label: 'Battery', min: 10, max: 16, dec: 1, bands: [[10, 12, CL.bad], [12, 12.8, CL.warn], [12.8, 14.8, CL.good, 0.8], [14.8, 15.2, CL.warn], [15.2, 16, CL.bad]] },
+  iat:    { names: ['Intake Air Temp.'], label: 'Air temp', min: -10, max: 90, dec: 0, bands: [[-10, 50, CL.good], [50, 65.6, CL.warn], [65.6, 90, CL.bad]] },
+  clt:    { names: ['Coolant Temp.'], label: 'Coolant', min: 40, max: 120, dec: 0, bands: [[40, 82.2, CL.cold], [82.2, 98.9, CL.good], [98.9, 104.4, CL.warn], [104.4, 120, CL.bad]] },
+  batt:   { names: ['Battery Voltage'], label: 'Battery', min: 10, max: 16, dec: 1, bands: [[10, 12, CL.bad], [12, 12.8, CL.warn], [12.8, 14.8, CL.good], [14.8, 15.2, CL.warn], [15.2, 16, CL.bad]] },
 };
 class ClusterPanel extends Panel {
   constructor(spec){ super(spec); this.cv = el('canvas'); this.cv.style.background = CL.bg; this.body.appendChild(this.cv); this.anim = {}; this.key = ''; this.layer = null; this.layerKey = ''; this.buildHead(); }
@@ -2080,7 +2084,7 @@ class ClusterPanel extends Panel {
     ctx.fillStyle = CL.bg; ctx.fillRect(0, 0, L.W, L.H);
     const V = Settings.vehicle, red = V.redline || 7000, rmax = Math.ceil((red + 1000) / 1000) * 1000;
     this.dialFace(ctx, L.cx, L.cy, L.R, { lo: 0, hi: rmax, major: 1000, minor: 250, mid: 500, fmt: v => String(v / 1000),
-      zones: [[red - 500, red, CL.amber], [red, rmax, CL.bad]], redFrom: red, title: 'rpm ×1000', big: true });
+      zones: [[red - 500, red, CL.warn], [red, rmax, CL.bad]], redFrom: red, title: 'rpm ×1000', big: true });
     for (const [key, slot] of this.sides()){ const [x, y] = this.dialPos(L, slot), G = CLUSTER_GAUGES[key], c = this.chan(G.names); if (!c) continue;
       const g = this.sideSpec(key, c); this.dialFace(ctx, x, y, L.gr, { lo: g.lo, hi: g.hi, major: g.step, minor: g.step / 2, fmt: v => fmtNum(v, 0), zones: g.bands, a0: SIDE_A0, sw: SIDE_SW, title: G.label + (L.gr >= 50 && g.U.u && g.U.u.toUpperCase() !== G.label ? '  ' + g.U.u : '') }); }
     // shift-light housings
@@ -2090,7 +2094,7 @@ class ClusterPanel extends Panel {
     // data boxes
     const bw = (L.W - 40) / 3;
     this.boxes = [0, 1, 2].map(i => ({ x: 10 + i * (bw + 10), y: L.y0, w: bw, h: L.stripH }));
-    for (const b of this.boxes){ ctx.strokeStyle = CL.line; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); }
+    for (const b of this.boxes){ ctx.fillStyle = CL.card; ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 8); ctx.fill(); }
     return cv;
   }
   sideSpec(key, c){
@@ -2100,7 +2104,7 @@ class ClusterPanel extends Panel {
     const sc = Settings.scales[c.name];
     if (sc){ let prev = G.min; bands = [];
       for (const seg of sc){ const a = Math.max(prev, G.min), z = Math.min(seg.max, G.max), col = STATUS_COLORS[seg.c];
-        if (z > a && col) bands.push([f(a), f(z), seg.c === 'good' ? CL.good : seg.c === 'warning' ? CL.warn : seg.c === 'critical' ? CL.bad : CL.cold, seg.c === 'good' ? 0.8 : 1]); prev = seg.max; } }
+        if (z > a && col) bands.push([f(a), f(z), seg.c === 'good' ? CL.good : seg.c === 'warning' ? CL.warn : seg.c === 'critical' ? CL.bad : CL.cold]); prev = seg.max; } }
     return { U, lo: Math.min(lo, hi), hi: Math.max(lo, hi), step, bands };
   }
   dialFace(ctx, cx, cy, r, o){
@@ -2109,7 +2113,7 @@ class ClusterPanel extends Panel {
     // painted zones just inside the ticks
     const zr = r * 0.9, zw = r * (o.big ? 0.045 : 0.06);
     for (const [a, z, col, al] of o.zones || []){ const A = Math.max(o.lo, Math.min(a, z)), Z = Math.min(o.hi, Math.max(a, z)); if (Z <= A) continue;
-      ctx.globalAlpha = al ?? 0.9; ctx.strokeStyle = col; ctx.lineWidth = zw; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.arc(cx, cy, zr, ang(A), ang(Z)); ctx.stroke(); }
+      ctx.globalAlpha = al ?? 1; ctx.strokeStyle = col; ctx.lineWidth = zw; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.arc(cx, cy, zr, ang(A), ang(Z)); ctx.stroke(); }
     ctx.globalAlpha = 1;
     // ticks
     const tick = (v, len, w, col) => { const a = ang(v), r1 = r * 0.965, r0 = r1 - len; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.stroke(); };
@@ -2137,7 +2141,7 @@ class ClusterPanel extends Panel {
   needle(ctx, cx, cy, r, a, len){
     const tip = r * len, tail = r * 0.16, w = Math.max(2.5, r * 0.035), c = Math.cos(a), s = Math.sin(a), px = -s, py = c;
     ctx.beginPath(); ctx.moveTo(cx + c * tip, cy + s * tip); ctx.lineTo(cx - c * tail + px * w, cy - s * tail + py * w); ctx.lineTo(cx - c * tail - px * w, cy - s * tail - py * w); ctx.closePath();
-    ctx.strokeStyle = CL.bg; ctx.lineWidth = Math.max(2, r * 0.02); ctx.stroke();   // black edge keeps it apart from the red and amber zones
+    ctx.strokeStyle = CL.bg; ctx.lineWidth = Math.max(2, r * 0.02); ctx.stroke();   // black edge keeps it apart from the red and yellow zones
     ctx.fillStyle = CL.needle; ctx.fill();
     ctx.fillStyle = CL.bg; ctx.strokeStyle = CL.ink; ctx.lineWidth = Math.max(1, r * 0.012); ctx.beginPath(); ctx.arc(cx, cy, Math.max(3.5, r * 0.06), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
@@ -2196,18 +2200,18 @@ class ClusterPanel extends Panel {
         if (isFinite(fr)) this.needle(ctx, x, y, L.gr, SIDE_A0 + SIDE_SW * fr, 0.9);
       }]);
     }
-    // shift lights: 4 green, 3 amber, 3 red from redline − 1800; all flash red at the redline
+    // shift lights: 4 green, 3 yellow, 3 red from redline − 1800; all flash red at the redline
     const S = this.leds; if (S){ const start = red - 1800, lit = isFinite(rpm) ? Math.floor((rpm - start) / 1800 * S.n + 0.5) : 0, flash = rpm >= red;
       const on = flash ? Math.floor(performance.now() / 90) % 2 === 0 : true; if (flash) this.moving = true;
       items.push(['leds', flash ? 'F' + on : 'L' + Math.max(0, Math.min(S.n, lit)), () => {
         for (let i = 0; i < S.n; i++){ const lightOn = flash ? on : i < lit; if (!lightOn) continue;
-          const col = flash ? CL.bad : i < 4 ? CL.good : i < 7 ? CL.amber : CL.bad;
+          const col = flash ? CL.bad : i < 4 ? CL.good : i < 7 ? CL.warn : CL.bad;
           ctx.fillStyle = col; ctx.fillRect(S.x0 + i * (S.d + S.gap), S.y, S.d, S.h); }
       }]); }
     // data boxes
     const B = this.boxes || [];
     if (B.length === 3){
-      const spec = [['Acceleration', chanOf('Accel'), { min: -1, max: 1, centre: true }], ['Torque (est.)', chanOf('Torque (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 540, peak: true }], ['Power (est.)', chanOf('Power (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 300, peak: true }]];
+      const spec = [['Acceleration', chanOf('Accel'), { min: -1, max: 1, centre: true }], ['Torque (est.)', chanOf('Torque (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 540, peak: true, col: CL.torque }], ['Power (est.)', chanOf('Power (est.)'), { min: 0, max: UNITS === 'imperial' ? 400 : 300, peak: true, col: CL.power }]];
       spec.forEach(([label, c, o], i) => {
         const U = c ? unitFor(c) : null, v = c ? this.ease('b_' + label, U.f(this.raw(c)), 0.3) : NaN, pk = c && o.peak ? U.f(this.peak(c, 15)) : NaN;
         const k = c ? `${isFinite(v) ? fmtNum(v, o.centre ? 2 : 0, c.kind) : '-'}|${isFinite(pk) ? Math.round(pk) : ''}|${this.segs(v, o)}` : 'none';
@@ -2253,7 +2257,7 @@ class ClusterPanel extends Panel {
     const n = 24, gx = 2, bx = b.x + pad, bw = b.w - 2 * pad, sw = (bw - gx * (n - 1)) / n, by = b.y + b.h * 0.76, bh = Math.max(4, b.h * 0.1);
     const segs = this.segs(v, o), fz = o.centre ? Math.max(0, Math.min(1, (0 - o.min) / (o.max - o.min))) : 0, fv = isFinite(v) ? Math.max(0, Math.min(1, (v - o.min) / (o.max - o.min))) : fz;
     for (let i = 0; i < n; i++){ const on = segs[i] === '1';
-      ctx.fillStyle = on ? (o.centre ? (fv >= fz ? CL.plus : CL.minus) : CL.ink) : CL.off;
+      ctx.fillStyle = on ? (o.centre ? (fv >= fz ? CL.plus : CL.minus) : o.col || CL.ink) : CL.off;
       ctx.fillRect(bx + i * (sw + gx), by, sw, bh); }
   }
 }
@@ -2873,11 +2877,11 @@ function logAct(msg, cls){
 }
 const tFmt = (v, d, sign) => { if (!isFinite(v)) return '—'; let s = v.toFixed(d); if (/^-0(\.0+)?$/.test(s)) s = s.slice(1); return sign && v > 0 ? '+' + s : s; };
 const fmtAxis = v => Math.abs(v - Math.round(v)) < 1e-4 ? String(Math.round(v)) : v.toFixed(1);
-const RAMP = ['#2c6fbb', '#2a9d8f', '#58b368', '#e9c46a', '#f08a3c', '#d9453c'];
+const RAMP = MAP_RAMP;
 function lerpHex(a, b, t){ const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16); return '#' + [16, 8, 0].map(s => Math.round(((pa >> s) & 255) + (((pb >> s) & 255) - ((pa >> s) & 255)) * t).toString(16).padStart(2, '0')).join(''); }
 function rampColor(u){ u = Math.max(0, Math.min(1, u)) * (RAMP.length - 1); const i = Math.min(RAMP.length - 2, Math.floor(u)); return lerpHex(RAMP[i], RAMP[i + 1], u - i); }
-function divColor(u){ u = Math.max(-1, Math.min(1, u)); return u < 0 ? lerpHex('#3a3a3a', '#4a9fe0', -u) : lerpHex('#3a3a3a', '#e8613c', u); }
-function seqColor(u){ return lerpHex('#1f1f1f', '#4a9fe0', Math.max(0, Math.min(1, u))); }
+function divColor(u){ u = Math.max(-1, Math.min(1, u)); return u < 0 ? lerpHex('#3d3d4a', '#8ec3f9', -u) : lerpHex('#3d3d4a', '#f4959d', u); }
+function seqColor(u){ return lerpHex('#2a2a34', '#8ec3f9', Math.max(0, Math.min(1, u))); }
 function isDarkHex(hex){ const p = parseInt(hex.slice(1), 16); return lum([(p >> 16) & 255, (p >> 8) & 255, p & 255]) <= 0.179; }
 const tablePanels = () => App.panels.filter(p => p instanceof TablePanel);
 const tunePanels = () => App.panels.filter(p => p instanceof TunePanel);
@@ -3162,7 +3166,7 @@ class TablePanel extends Panel {
       const tn = AT.tuner && AT.tuner.t === t ? AT.tuner : null, pc = tn ? tn.pendingPct() : null; let m = 0;
       if (pc) for (const x of pc) if (!isNaN(x)) m = Math.max(m, Math.abs(x));
       txt = k => pc && !isNaN(pc[k]) ? (pc[k] > 0 ? '+' : '') + pc[k].toFixed(1) : '';
-      colorOf = k => pc && !isNaN(pc[k]) ? divColor(m ? pc[k] / m : 0) : '#1f1f1f';
+      colorOf = k => pc && !isNaN(pc[k]) ? divColor(m ? pc[k] / m : 0) : '#2a2a34';
       legend = [tn ? 'Correction waiting in the current batch (+ = needs more fuel)' : 'Pending corrections appear once autotune runs', m ? '−' + m.toFixed(1) + '%' : '0', m ? '+' + m.toFixed(1) + '%' : '0', 'div'];
     }
     for (let k = 0; k < N; k++){
@@ -3175,7 +3179,7 @@ class TablePanel extends Panel {
       td.classList.toggle('prop', !!(v === 'proposal' && t.proposal && Math.abs(t.proposal[k] - t.edit[k]) > 1e-4));
       td.title = v === 'proposal' && t.proposal ? `${tFmt(t.edit[k], dec)} → ${tFmt(t.proposal[k], dec)}` : (t.ecu ? `ECU ${tFmt(t.ecu[k], dec)}${t.backup ? ` · backup ${tFmt(t.backup.z[k], dec)}` : ''}` : '');
     }
-    const [text, lo, hi, kind] = legend, g = kind === 'div' ? 'linear-gradient(90deg,#4a9fe0,#3a3a3a,#e8613c)' : kind === 'seq' ? 'linear-gradient(90deg,#1f1f1f,#4a9fe0)' : 'linear-gradient(90deg,' + RAMP.join(',') + ')';
+    const [text, lo, hi, kind] = legend, g = kind === 'div' ? 'linear-gradient(90deg,#8ec3f9,#3d3d4a,#f4959d)' : kind === 'seq' ? 'linear-gradient(90deg,#2a2a34,#8ec3f9)' : 'linear-gradient(90deg,' + RAMP.join(',') + ')';
     if (!this.lg){ this.legend.textContent = ''; this.lg = { name: el('span', 'tname'), lo: el('span', 'num'), ramp: el('span', 'ramp'), hi: el('span', 'num'), text: el('span', 'ltext'), cur: el('span', 'cur') }; this.legend.append(this.lg.name, this.lg.lo, this.lg.ramp, this.lg.hi, this.lg.text, el('span', 'spacer'), this.lg.cur); }
     if (this.lg.name.textContent !== t.name) this.lg.name.textContent = t.name;
     this.lg.lo.textContent = lo; this.lg.hi.textContent = hi; this.lg.text.textContent = text; this.lg.ramp.style.background = g;
@@ -3208,7 +3212,7 @@ class TablePanel extends Panel {
       if (prev){ ctx.strokeStyle = `rgba(255,255,255,${0.15 + 0.75 * (i - i0) / Math.max(1, i1 - i0)})`; ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); } prev = q; }
     if (!prev) return;
     ctx.beginPath(); ctx.arc(prev[0], prev[1], 7, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.stroke();
-    ctx.beginPath(); ctx.arc(prev[0], prev[1], 2.5, 0, Math.PI * 2); ctx.fillStyle = '#e24d8b'; ctx.fill();
+    ctx.beginPath(); ctx.arc(prev[0], prev[1], 2.5, 0, Math.PI * 2); ctx.fillStyle = '#e0525f'; ctx.fill();
     const p = st.phys(i1), xv = xc.buf[p], yv = yc.buf[p], k = this.lg && this.lg.cur;
     if (k){ const s = `${xc.name} ${fmtNum(xv, 0)} · ${yc.name} ${fmtNum(yv, 0)}${App.cursorT !== null && tc !== null ? ' (cursor)' : ''}`; if (k.textContent !== s) k.textContent = s; }
   }
@@ -3634,9 +3638,9 @@ const MP = (title, z, extra) => Object.assign({ type: 'map', title, x: 'RPM', y:
 const DEFAULT_VIEWS = [
   { id: 'overview', name: 'MAIN', cols: 2, panels: [   // MAIN: the user's own dashboard (was 'Overview')
     TP('RPM, TPS, speed', ['RPM','TPS','VSS Speed'], { h: 200 }),
-    TP('MAP, boost duty', ['MAP', { name: 'Boost Final Duty', color: '#35cfc4' }], { h: 200 }),
+    TP('MAP, boost duty', ['MAP', { name: 'Boost Final Duty', color: PALETTE[2] }], { h: 200 }),
     TP('Air / fuel', ['Int. WB AFR','Inj. Target AFR','Inj. Lambda Trim'], { h: 200 }),
-    TP('Ignition', ['Ign. Adv. Final', { name: 'Ign. Adv. Spark Scatter Add', color: '#35cfc4', axis: 'R' }], { h: 200 }),
+    TP('Ignition', ['Ign. Adv. Final', { name: 'Ign. Adv. Spark Scatter Add', color: PALETTE[2], axis: 'R' }], { h: 200 }),
     TP('Temperatures', ['Coolant Temp.','Intake Air Temp.'], { h: 200 }),
     TP('Electrical', ['Battery Voltage','Alt. Ctrl. Duty'], { h: 200 }),
     { type: 'table', role: 've', span: 1, h: 430 }, { type: 'table', role: 'ign', span: 1, h: 430 } ] },
@@ -3656,7 +3660,7 @@ function loadViews(){
     if (ov && !ov.panels.some(p => p.type === 'table')) ov.panels.push({ type: 'table', role: 've', span: 1, h: 430 }, { type: 'table', role: 'ign', span: 1, h: 430 });
     if (!v.some(x => x.id === 'tune')){ const i = v.findIndex(x => x.id === 'overview'); v.splice(i + 1, 0, clone(DEFAULT_VIEWS.find(x => x.id === 'tune'))); }
   }
-  if (mig < 8){   // new palette: move saved trace colors to the same slot in it
+  if (mig < 9){   // new palette: move saved trace colors to the same slot in it
     for (const view of v) for (const p of view.panels) for (const tr of p.traces || []) if (tr.color && OLD_PALETTE_MAP[tr.color.toLowerCase()]) tr.color = OLD_PALETTE_MAP[tr.color.toLowerCase()];
   }
   if (mig < 6){   // MAIN is the dashboard in use: drop the stock views nobody used (a copy of the old list is kept)
@@ -3672,7 +3676,7 @@ function loadViews(){
   if (mig < 7){   // the Cluster view (gauges), after MAIN
     if (!v.some(x => x.id === 'cluster')){ const i = Math.max(0, v.findIndex(x => /^\s*main\s*$/i.test(x.name || ''))); v.splice(i + 1, 0, clone(DEFAULT_VIEWS.find(x => x.id === 'cluster'))); }
   }
-  try { localStorage.setItem('me442dash.viewsMigr', '8'); } catch(e){}
+  try { localStorage.setItem('me442dash.viewsMigr', '9'); } catch(e){}
   for (const view of v){ view.id = view.id || uid(); for (const p of view.panels) p.id = p.id || uid(); }
   return v;
 }
@@ -4014,10 +4018,10 @@ function settingsVehicle(){
   d.appendChild(t); return d;
 }
 function settingsScales(){
-  const d = el('div'); d.appendChild(el('div', 'hint', 'Colors for gauges and plot bands. Each row covers values up to its limit, in the units shown. Good is green, warning is amber, critical is red, cold is blue.'));
+  const d = el('div'); d.appendChild(el('div', 'hint', 'Colors for gauges and plot bands. Each row covers values up to its limit, in the units shown. Good is green, warning is yellow, critical is red, cold is blue.'));
   for (const name of Object.keys(Settings.scales)){
     const segs = Settings.scales[name], c = pseudoChan(name), U = unitFor(c);
-    const box = el('div'); box.style.cssText = 'border:1px solid var(--line);padding:8px;margin-bottom:8px';
+    const box = el('div'); box.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px';
     const h = el('div'); h.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:4px'; h.appendChild(el('b', null, name)); h.appendChild(el('span', 'hint', U.u ? `(${U.u})` : '')); h.appendChild(el('div', 'spacer'));
     const del = el('button', 'ghost', 'Remove'); del.onclick = () => { delete Settings.scales[name]; saveSettings(); openSettings('scales'); }; h.appendChild(del); box.appendChild(h);
     const t = el('table');
@@ -4043,7 +4047,7 @@ function settingsScales(){
   row.append(add, rst); d.appendChild(row); return d;
 }
 function settingsAlarms(){
-  const d = el('div'); d.appendChild(el('div', 'hint', 'Critical alarms flash the screen red and sound a tone. Warnings show an amber banner. Alarms are active when the ECU is streaming and the engine has run for 2 s. An alarm shows while its condition is true, after the delay. Values are in the units shown. “Rises by” is for counters: it takes a start value “Delay” seconds after the engine starts and shows for 1 second each time the counter rises by more than the limit.'));
+  const d = el('div'); d.appendChild(el('div', 'hint', 'Critical alarms flash the screen red and sound a tone. Warnings show a yellow banner. Alarms are active when the ECU is streaming and the engine has run for 2 s. An alarm shows while its condition is true, after the delay. Values are in the units shown. “Rises by” is for counters: it takes a start value “Delay” seconds after the engine starts and shows for 1 second each time the counter rises by more than the limit.'));
   const t = el('table'), hr = el('tr'); ['On', 'Name', 'Channel', '', 'Limit', 'Second condition (optional)', 'Delay s', 'Level', ''].forEach(h => hr.appendChild(el('th', null, h))); t.appendChild(hr);
   const chanIn = (v, fn) => { const i = el('input'); i.setAttribute('list', 'chanNames'); i.value = v || ''; i.style.width = '128px'; i.onchange = () => fn(i.value.trim()); return i; };
   const opSel = (v, fn, rises) => { const s = el('select'); for (const o of rises ? ['>', '<', 'rises'] : ['>', '<']){ const op = el('option', null, o === 'rises' ? 'rises by >' : o); op.value = o; if (o === v) op.selected = true; s.appendChild(op); } s.onchange = () => fn(s.value); return s; };
@@ -4396,8 +4400,8 @@ function openMathEditor(){
       const x = el('button', 'ghost', '✕'); x.onclick = () => { M.splice(k, 1); render(); };
       const msg = el('div', 'hint'); msg.style.cssText = 'grid-column:1/-1;margin:0';
       const check = () => { m.expr = ex.value; try { const c = compileMath(m.expr), miss = App.store ? c.refs.filter(n => !names.has(n)) : [];
-          msg.textContent = miss.length ? 'Not in the current data: ' + miss.join(', ') : 'OK'; msg.style.color = miss.length ? 'var(--warn, #fbb315)' : 'var(--good, #3fcf55)'; }
-        catch(e){ msg.textContent = e.message; msg.style.color = '#ff4d4f'; } };
+          msg.textContent = miss.length ? 'Not in the current data: ' + miss.join(', ') : 'OK'; msg.style.color = miss.length ? 'var(--warning)' : 'var(--good)'; }
+        catch(e){ msg.textContent = e.message; msg.style.color = 'var(--critical)'; } };
       ex.oninput = check; check();
       r.append(nm, ex, un, x, msg); list.appendChild(r); });
     const add = el('button', null, 'Add math channel'); add.onclick = () => { M.push({ name: 'Math ' + (M.length + 1), expr: '', unit: '' }); render(); }; list.appendChild(add); };

@@ -2,8 +2,8 @@
   <rect width="512" height="512" rx="96"/>
   <g fill="none" stroke-width="26">
     <path d="M139 383 A165 165 0 1 1 397.9 183.5" stroke="#fff"/>
-    <path d="M405.5 197.5 A165 165 0 0 1 373 383" stroke="#ff3b30"/>
+    <path d="M405.5 197.5 A165 165 0 0 1 373 383" stroke="#f4959d"/>
   </g>
-  <path d="M256 266 L352 170" stroke="#fff" stroke-width="22"/>
-  <circle cx="256" cy="266" r="22" fill="#fff"/>
+  <path d="M256 266 L352 170" stroke="#8ec3f9" stroke-width="22"/>
+  <circle cx="256" cy="266" r="22" fill="#8ec3f9"/>
 </svg>
